@@ -1104,7 +1104,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .home-conversation-intro > p { font-size: 11px; }
   .home-composer { width: calc(100% - 18px); margin-bottom: 7px; }
   .home-composer textarea { height: 88px; font-size: 16px; }
-  .home-composer-actions > div > span { display: none; }
   .app-update-button { min-width: 46px; max-width: 46px; overflow: hidden; padding: 0 20px; color: transparent; }
   .app-update-button > span { flex: 0 0 6px; }
   .app-update-error { right: 12px; }
