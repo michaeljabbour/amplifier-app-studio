@@ -6,8 +6,10 @@ path for signed public artifacts.
 
 ## 0.1.83 — unreleased
 
-- Point lockfile download links at the public npm registry. Package versions are
-  unchanged.
+- Point lockfile download links at the public npm registry.
+- Security: update npm and Rust dependencies with published advisories, including
+  Vite, DOMPurify, `parse5`, `zip`, `serde_json`, `url` and `zbus`. This moves
+  Tauri from 2.11 to 2.12.
 
 ## 0.1.82 — unreleased
 
