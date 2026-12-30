@@ -6,7 +6,6 @@ export interface ComputeConnectionPrompt {
   title: string;
   description: string;
   action: string;
-  composerLabel: string;
   composerPlaceholder: string;
 }
 
@@ -22,7 +21,6 @@ export function computeConnectionPrompt(
       title: runtimeMessage || "Connect a compute host",
       description: "Choose the computer that will run Amplifier sessions for this device.",
       action: "Connect compute host",
-      composerLabel: "Compute setup required",
       composerPlaceholder: "Connect a compute host to start",
     };
   }
@@ -36,7 +34,6 @@ export function computeConnectionPrompt(
       title: `Reconnect ${hostName}`,
       description: `${hostName} is still saved as Session home${hostname ? ` at ${hostname}` : ""}, but secure access is unavailable on this device. Enter its access token once to reconnect.`,
       action: `Reconnect ${hostName}`,
-      composerLabel: `${hostName} needs its access token`,
       composerPlaceholder: `Reconnect ${hostName} to start`,
     };
   }
@@ -49,7 +46,6 @@ export function computeConnectionPrompt(
       ? `${runtimeMessage} Review the saved connection and try again.`
       : `Studio could not verify ${hostName}${hostname ? ` at ${hostname}` : ""}. Review the saved connection and try again.`,
     action: `Review ${hostName}`,
-    composerLabel: `${hostName} needs attention`,
     composerPlaceholder: `Review ${hostName} to start`,
   };
 }

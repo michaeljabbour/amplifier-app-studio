@@ -61,11 +61,8 @@
 :root[data-theme="made"] .top-workbench-actions button { color: #605d5d; }
 :root[data-theme="made"] .top-workbench-actions button:hover,
 :root[data-theme="made"] .top-workbench-actions button.active { background: rgba(182,130,53,.06); color: #201f1d; }
-:root[data-theme="made"] .plan-presence > span,
 :root[data-theme="made"] .execution-presence > span { color: #605d5d; }
-:root[data-theme="made"] .plan-presence > strong,
 :root[data-theme="made"] .execution-presence > strong { color: #2e2c2a; }
-:root[data-theme="made"] .plan-presence > small,
 :root[data-theme="made"] .execution-presence > small { color: #716d6a; }
 
 :root[data-theme="made"] .coordinator-home { background: #f3f2f2; }
@@ -104,9 +101,7 @@
 :root[data-theme="made"] .composer-shell textarea { color: #201f1d; font-family: var(--font-body); font-size: 13px; }
 :root[data-theme="made"] .home-composer textarea::placeholder,
 :root[data-theme="made"] .composer-shell textarea::placeholder { color: #7d7979; }
-:root[data-theme="made"] .home-composer-label,
-:root[data-theme="made"] .home-transport { color: #716d6a; }
-:root[data-theme="made"] .home-composer-actions kbd,
+:root[data-theme="made"] .home-composer-label { color: #716d6a; }
 :root[data-theme="made"] .composer-actions kbd { border-color: var(--line); border-radius: 0; background: #f3f2f2; color: #605d5d; }
 :root[data-theme="made"] .home-composer-actions > button:last-child,
 :root[data-theme="made"] .composer-actions > button:last-child,
@@ -387,7 +382,7 @@
 :root[data-theme="made"] .capability-card:hover { border-color: #b68235; background: rgba(182,130,53,.04); }
 :root[data-theme="made"] .capability-card h3,
 :root[data-theme="made"] .capability-card > strong { color: #201f1d; font-family: var(--font-display); }
-:root[data-theme="made"] .capability-card > p { color: #454242; }
+:root[data-theme="made"] .capability-details > p { color: #454242; }
 :root[data-theme="made"] .drawer-search,
 :root[data-theme="made"] .stored-row { border-radius: 0; background: transparent; }
 :root[data-theme="made"] .drawer-search input { color: #201f1d; }
@@ -455,3 +450,4 @@
   :root[data-theme="made"] .drawer-empty p { font-size: 12px; }
   :root[data-theme="made"] .footer-bar { font-size: 11px; }
 }
+:root[data-theme="made"] .capability-selection strong { color: #201f1d; }

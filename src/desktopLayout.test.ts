@@ -26,6 +26,7 @@ describe("desktop navigation and history contracts", () => {
     expect(coordinatorHomeSource).not.toContain('class="home-history"');
     expect(coordinatorHomeSource).not.toContain("Browse all stored sessions");
     expect(coordinatorHomeSource).toContain('class="home-continue"');
+    expect(coordinatorHomeSource).toContain('onClick={props.onCapabilities}');
   });
 
   it("refreshes the compute registry before federating session history", () => {

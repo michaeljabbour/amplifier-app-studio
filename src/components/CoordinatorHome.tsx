@@ -28,6 +28,7 @@ interface Props {
   onConfigureProvider: () => void;
   providerSetupSupported: boolean;
   onSettings: () => void;
+  onCapabilities: () => void;
   computeHost?: RuntimeHost;
   computeAccessRequired: boolean;
   onComputeConnection: () => void;
@@ -121,9 +122,8 @@ export function CoordinatorHome(props: Props) {
       <section class="home-conversation">
         <div class="home-conversation-intro">
           <div class="home-machine-mark" aria-hidden="true"><Sparkles /></div>
-          <div class="eyebrow">AMPLIFIER AGENT</div>
           <h1>What are we building?</h1>
-          <p>Describe the outcome. Amplifier Agent can organize the run, bring in specialists, and keep the work visible.</p>
+          <p>Describe what you want done.</p>
           <Show when={latest()}>{(session) => (
             <button type="button" class="home-continue" disabled={starting()} onClick={() => void props.onResume(session())}>
               <span>Continue recent work</span>
@@ -199,7 +199,7 @@ export function CoordinatorHome(props: Props) {
           }}
         >
           <Show when={draggingAttachments()}><div class="composer-drop-target">Drop files to start with</div></Show>
-          <div class="home-composer-label"><span classList={{ active: ready() }} />{starting() ? "Starting Amplifier Agent…" : ready() ? "Ready when you are" : props.checking ? "Checking compute…" : runtimeAvailable() && !providerStatusAvailable() ? "Runtime update required" : runtimeAvailable() ? "Provider setup required" : connectionPrompt().composerLabel}</div>
+          <Show when={starting() || props.checking}><div class="home-composer-label" role="status"><span />{starting() ? "Starting…" : "Checking this computer…"}</div></Show>
           <Show when={dictating()}>
             <div class="composer-voice-guidance" role="status" aria-live="polite">
               <strong>{voicePhase() === "listening" ? "Voice input is listening" : "Turning speech into text"}</strong>
@@ -248,6 +248,7 @@ export function CoordinatorHome(props: Props) {
                 <span>{projectDisplayName(props.projectDir)}</span>
               </button>
               <button type="button" onClick={() => void pickFiles()}>Add files</button>
+              <button type="button" class="home-capabilities" onClick={props.onCapabilities}>Capabilities</button>
               <VoiceInputButton
                 draft={text()}
                 disabled={!ready() || starting()}
@@ -284,17 +285,10 @@ export function CoordinatorHome(props: Props) {
                   </div>
                 </Show>
               </div>
-              <span><kbd>↵</kbd> send · <kbd>⇧↵</kbd> newline</span>
             </div>
             <button type="button" disabled={(!text().trim() && !attachments().length) || !ready() || starting()} onClick={() => void send()}>Send <span aria-hidden="true"><ArrowUp /></span></button>
           </div>
-          <Show when={localError() || (!props.computeAccessRequired && props.error)}><small class="home-composer-error">{localError() || props.error}</small></Show>
-        </div>
-
-        <div class="home-transport">
-          <span classList={{ active: ready() }} />
-          {props.transport}
-          {props.runtime?.version ? ` · ${props.runtime.version}` : ""}
+          <Show when={localError() || (ready() && props.error)}><small class="home-composer-error">{localError() || props.error}</small></Show>
         </div>
       </section>
     </main>

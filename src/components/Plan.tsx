@@ -1,11 +1,6 @@
 import { For, Show } from "solid-js";
 import type { PlanItemState, PlanOwnerState, SessionViewState } from "../protocol";
 
-interface PlanPresenceProps {
-  state?: SessionViewState;
-  onOpen: () => void;
-}
-
 export interface PlanCounts {
   completed: number;
   total: number;
@@ -21,34 +16,6 @@ export function countPlanSteps(plans: Record<string, PlanOwnerState>): PlanCount
     owners: values.length,
     degraded: values.filter((plan) => plan.updateStatus === "degraded").length,
   };
-}
-
-export function PlanPresence(props: PlanPresenceProps) {
-  const counts = () => countPlanSteps(props.state?.plans || {});
-  return (
-    <button
-      class="plan-presence"
-      classList={{ degraded: counts().degraded > 0 }}
-      disabled={!props.state}
-      onClick={props.onOpen}
-      aria-label={!props.state
-        ? "Plan unavailable without an open session"
-        : counts().total
-          ? `Open plan: ${counts().completed} of ${counts().total} steps complete`
-          : "Open plan: no published steps yet"}
-      title={!props.state
-        ? "Open or start a session to inspect its plan"
-        : counts().degraded
-          ? `${counts().degraded} plan update${counts().degraded === 1 ? "" : "s"} need attention`
-          : "Show coordinator and agent plans"}
-    >
-      <span>Plan</span>
-      <strong>{counts().total ? `${counts().completed}/${counts().total}` : "—"}</strong>
-      <Show when={counts().owners > 1} fallback={
-        <Show when={!counts().total}><small>todo plan not published</small></Show>
-      }><small>{counts().owners} plans</small></Show>
-    </button>
-  );
 }
 
 export function PlanPanel(props: { state: SessionViewState }) {

@@ -1,11 +1,8 @@
 import type { CapabilityCatalog, NewSessionInput, SessionViewState } from "./protocol";
 
 export type StudioCapabilityId =
-  | "coordinator"
+  | "reach"
   | "fast-decisions"
-  | "browser"
-  | "app-use"
-  | "terminal"
   | "imagen"
   | "attractor"
   | "tmux-fleet"
@@ -24,24 +21,26 @@ export interface StudioCapability {
   mode: string;
   requirements: string[];
   accent: "blue" | "green" | "amber" | "violet";
-  activation: "parallel-session" | "included";
 }
 
-export type CapabilityReadiness = "native" | "composition" | "catalogued" | "on-demand" | "host-check";
+export type CapabilityReadiness = "catalogued" | "on-demand" | "host-check";
 
 export const STUDIO_CAPABILITIES: StudioCapability[] = [
   {
-    id: "coordinator",
-    name: "Coordinator",
-    eyebrow: "CORE SESSION",
-    outcome: "Organize work, build plans, and direct parallel specialists.",
-    description: "The main Amplifier conversation stays open while agent workspaces and outputs develop around it.",
-    action: "Start coordinating",
+    id: "reach",
+    name: "Browser & computer",
+    eyebrow: "AMPLIFIER REACH",
+    outcome: "Work in a browser or any app on the selected computer.",
+    description: "Uses Amplifier Reach to look at pages, click, type and check results. It pauses when you use the computer yourself.",
+    action: "Use this computer",
     catalogNames: [],
     mode: "auto",
-    requirements: ["Uses the composition selected for this session."],
+    requirements: [
+      "Requires Amplifier Reach on the computer that runs this session.",
+      "macOS asks for Accessibility and Screen Recording access. Browser-only work can start without them.",
+    ],
+    initialPrompt: "Use Amplifier Reach for browser and computer work on this session's compute host. First find the amplifier-reach command. On macOS it is inside the app at Contents/Resources/runner/amplifier-reach. Read amplifier-reach --help, then run amplifier-reach --local call system.info and amplifier-reach --local call system.capabilities, and summarize whether it is ready and what access it has. These are read-only checks: do not open, click, type, or change anything yet. If it is missing, explain how to install it from https://github.com/bkrabach/amplifier-smart-tool-reach; do not install automatically. If a permission is missing, name the exact step for me to take. Then ask what I want done. For later work, observe the result of each action before reporting success, and ask before sending messages, buying anything, or deleting anything. Never expose credentials.",
     accent: "blue",
-    activation: "parallel-session",
   },
   {
     id: "fast-decisions",
@@ -59,54 +58,6 @@ export const STUDIO_CAPABILITIES: StudioCapability[] = [
       "Keeps your selected main model and native tool permissions. Speed gains depend on the task.",
     ],
     accent: "green",
-    activation: "parallel-session",
-  },
-  {
-    id: "browser",
-    name: "Browser Use",
-    eyebrow: "WEB OPERATOR",
-    outcome: "Navigate, inspect, test, and verify real web experiences.",
-    description: "Adds focused browser operators to a new Amplifier runtime with visible progress and isolated work.",
-    action: "Start browser run",
-    bundle: "git+https://github.com/microsoft/amplifier-bundle-browser-tester@3446c383b8a9d366b8d88f832d0f3ffb73c62dec",
-    catalogNames: ["browser-tester"],
-    mode: "auto",
-    requirements: [
-      "The bundle is prepared on the runtime host at first launch.",
-      "Browser automation remains inside this independent session.",
-    ],
-    accent: "blue",
-    activation: "parallel-session",
-  },
-  {
-    id: "app-use",
-    name: "App Use",
-    eyebrow: "DESKTOP OPERATOR",
-    outcome: "See and operate native Windows, macOS, or Linux applications.",
-    description: "Composes Amplifier's native computer-use operator into a dedicated run. Once that tab is active, Autopilot controls the same session and never creates a replacement coordinator.",
-    action: "Start desktop run",
-    bundle: "git+https://github.com/microsoft/amplifier-bundle-computer-use@51f7a1d3ef8e4debdd2d0b2309b3cdfa8be6c6bc",
-    catalogNames: ["computer-use"],
-    mode: "auto",
-    requirements: [
-      "Requires a computer-use-capable model.",
-      "The runtime host must grant screen recording and input-control permission; Studio does not assume those permissions are present.",
-    ],
-    accent: "violet",
-    activation: "parallel-session",
-  },
-  {
-    id: "terminal",
-    name: "Terminal Use",
-    eyebrow: "BUILT IN",
-    outcome: "Run fast coding and infrastructure commands in the project boundary.",
-    description: "Commands appear as visible tool activity inside the active coordinator. A long-lived interactive PTY would be a separate console drawer, not another Amplifier session.",
-    action: "Included in active chat",
-    catalogNames: [],
-    mode: "auto",
-    requirements: ["Available when the selected session composition mounts a shell or command tool."],
-    accent: "green",
-    activation: "included",
   },
   {
     id: "tmux-fleet",
@@ -115,7 +66,7 @@ export const STUDIO_CAPABILITIES: StudioCapability[] = [
     outcome: "Find terminals that need attention and inspect their progress.",
     description: "Use the tmux-fleet CLI through Amplifier on the compute host you choose. Review the first request before starting.",
     action: "Inspect terminal fleet",
-    catalogNames: [], mode: "auto", accent: "green", activation: "parallel-session",
+    catalogNames: [], mode: "auto", accent: "green",
     requirements: ["Requires tmux and tmux-fleet on the selected host.", "AI triage requires the tool's own provider configuration; Studio credentials are not copied."],
     initialPrompt: "Use Microsoft's tmux-fleet smart tool on this session's compute host. First check command availability, then run tmux-fleet doctor and tmux-fleet attention, and summarize their JSON results. Use tmux-fleet --help for its current contract. These are read-only checks: do not type into, create, rename, or kill any terminal. If missing, explain how to install from https://github.com/microsoft/amplifier-smart-tool-tmux; do not install automatically. For subsequent requests use its read, triage, or interpret commands as appropriate; model-backed commands need their own provider configuration. Never expose credentials. Send/create require explicit confirmation for the specific invocation before using --confirmed.",
   },
@@ -126,7 +77,7 @@ export const STUDIO_CAPABILITIES: StudioCapability[] = [
     outcome: "Check readiness for isolated test environments on your compute host.",
     description: "Use the Digital Twin Universe CLI through Amplifier to inspect prerequisites, then plan an environment for your project.",
     action: "Check environment readiness",
-    catalogNames: [], mode: "auto", accent: "violet", activation: "parallel-session",
+    catalogNames: [], mode: "auto", accent: "violet",
     requirements: ["Requires amplifier-digital-twin-universe; launching environments also requires Incus.", "Model-backed operations need the tool's own provider configuration."],
     initialPrompt: "Use Microsoft's amplifier-digital-twin-universe smart tool on this session's compute host. First check command availability, then run amplifier-digital-twin-universe manifest and amplifier-digital-twin-universe check. Summarize the JSON readiness results and missing prerequisites. Use --help for the current contract. Do not install software, launch, change, or destroy environments in this first check. If missing, explain installation from https://github.com/microsoft/amplifier-smart-tool-digital-twin-universe. Ask what environment the user wants before planning lifecycle actions. Later calls must follow the tool's confirmation contract; never automatically pass --confirmed or expose credentials. A passed prerequisite check is not a tested environment.",
   },
@@ -145,7 +96,6 @@ export const STUDIO_CAPABILITIES: StudioCapability[] = [
       "Requires separately configured OpenAI or Gemini image credentials; Studio does not reuse or overwrite a credential implicitly.",
     ],
     accent: "violet",
-    activation: "parallel-session",
   },
   {
     id: "attractor",
@@ -162,7 +112,6 @@ export const STUDIO_CAPABILITIES: StudioCapability[] = [
       "Graph state is rendered only from recorded DOT and pipeline events, never inferred from chat text.",
     ],
     accent: "amber",
-    activation: "parallel-session",
   },
 ];
 
@@ -171,8 +120,6 @@ export function capabilityReadiness(
   catalog: CapabilityCatalog,
 ): CapabilityReadiness {
   if (capability.initialPrompt) return "host-check";
-  if (capability.id === "coordinator") return "native";
-  if (capability.id === "terminal") return "composition";
   if (capability.catalogNames.some((name) => catalog.bundles.some((bundle) => bundle.name === name))) {
     return "catalogued";
   }
@@ -180,11 +127,9 @@ export function capabilityReadiness(
 }
 
 export function capabilityStatusLabel(readiness: CapabilityReadiness): string {
-  if (readiness === "host-check") return "Check on selected host";
-  if (readiness === "native") return "Included";
-  if (readiness === "composition") return "Standard composition";
-  if (readiness === "catalogued") return "Bundle found";
-  return "Available on demand";
+  if (readiness === "host-check") return "Checked when you start";
+  if (readiness === "catalogued") return "Installed";
+  return "Downloads when you start";
 }
 
 export function sessionUsesCapability(

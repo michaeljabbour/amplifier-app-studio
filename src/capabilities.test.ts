@@ -21,7 +21,7 @@ describe("Studio capabilities", () => {
     expect(sessionUsesCapability(capability, { bundle: "tui" })).toBe(false);
   });
 
-  it("pins the image studio and composes App Use as a real runtime", () => {
+  it("pins the image studio and Attractor", () => {
     const imagen = STUDIO_CAPABILITIES.find((item) => item.id === "imagen")!;
     expect(imagen.bundle).toContain("@v2.0.0");
     expect(capabilitySessionInput(imagen, "/tmp/project")).toMatchObject({
@@ -30,14 +30,7 @@ describe("Studio capabilities", () => {
       mode: "auto",
       capabilityId: "imagen",
     });
-    const appUse = STUDIO_CAPABILITIES.find((item) => item.id === "app-use")!;
-    expect(appUse.activation).toBe("parallel-session");
-    expect(appUse.bundle).toMatch(
-      /^git\+https:\/\/github\.com\/microsoft\/amplifier-bundle-computer-use@[0-9a-f]{40}$/,
-    );
-    expect(STUDIO_CAPABILITIES.find((item) => item.id === "terminal")?.activation).toBe("included");
     const attractor = STUDIO_CAPABILITIES.find((item) => item.id === "attractor")!;
-    expect(attractor.activation).toBe("parallel-session");
     expect(attractor.bundle).toMatch(
       /^git\+https:\/\/github\.com\/microsoft\/amplifier-bundle-attractor@[0-9a-f]{40}#subdirectory=bundles\/attractor-interactive\.yaml$/,
     );
@@ -46,15 +39,13 @@ describe("Studio capabilities", () => {
   });
 
   it("does not claim an on-demand bundle is installed", () => {
-    const browser = STUDIO_CAPABILITIES.find((item) => item.id === "browser")!;
-    expect(capabilityReadiness(browser, { bundles: [], providers: [] })).toBe("on-demand");
-    expect(capabilityReadiness(browser, {
-      bundles: [{ name: "browser-tester", active: false, location: "cache", status: "available" }],
+    const imagen = STUDIO_CAPABILITIES.find((item) => item.id === "imagen")!;
+    expect(capabilityReadiness(imagen, { bundles: [], providers: [] })).toBe("on-demand");
+    expect(capabilityReadiness(imagen, {
+      bundles: [{ name: "imagen", active: false, location: "cache", status: "available" }],
       providers: [],
     })).toBe("catalogued");
-    const terminal = STUDIO_CAPABILITIES.find((item) => item.id === "terminal")!;
-    expect(capabilityReadiness(terminal, { bundles: [], providers: [] })).toBe("composition");
-    expect(capabilityStatusLabel("on-demand")).toBe("Available on demand");
+    expect(capabilityStatusLabel("on-demand")).toBe("Downloads when you start");
   });
 
   it("distinguishes a capability mounted in this tab from one available in Studio", () => {
@@ -73,4 +64,14 @@ it("offers smart tools as host-checked workflows rather than installed bundles",
     expect(capability.initialPrompt).toContain("compute host");
     expect(capability.initialPrompt).toContain("--confirmed");
   }
+});
+
+it("offers one Reach capability for browser and computer work", () => {
+  const ids = STUDIO_CAPABILITIES.map((item) => item.id);
+  expect(ids).toEqual(["reach", "fast-decisions", "tmux-fleet", "digital-twin", "imagen", "attractor"]);
+  const reach = STUDIO_CAPABILITIES.find((item) => item.id === "reach")!;
+  expect(capabilityReadiness(reach, { bundles: [], providers: [] })).toBe("host-check");
+  expect(reach.bundle).toBeUndefined();
+  expect(reach.initialPrompt).toContain("--local call system.info");
+  expect(reach.initialPrompt).toContain("do not install automatically");
 });
