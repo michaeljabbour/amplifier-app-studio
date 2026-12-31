@@ -904,6 +904,25 @@ export async function installRuntime(): Promise<RuntimeStatus> {
   return invoke<RuntimeStatus>("install_runtime");
 }
 
+export interface AiConnection { id: string; name: string; saved: boolean; needsAddress: boolean }
+export interface AiModel { id: string; name: string }
+
+/** Which AI accounts have a key saved on this computer. Never returns the keys. */
+export async function listAiConnections(): Promise<AiConnection[]> {
+  requireTauri();
+  return invoke<AiConnection[]>("list_ai_connections");
+}
+
+/** Ask the provider for its models. Without a key, checks the one already saved. */
+export async function checkAiConnection(input: { providerType: string; apiKey?: string; baseUrl?: string }): Promise<AiModel[]> {
+  requireTauri();
+  return invoke<AiModel[]>("check_ai_connection", {
+    providerType: input.providerType,
+    apiKey: clean(input.apiKey),
+    baseUrl: clean(input.baseUrl),
+  });
+}
+
 export async function configureProvider(input: {
   providerType: string;
   apiKey: string;

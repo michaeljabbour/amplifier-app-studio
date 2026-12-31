@@ -222,3 +222,17 @@
   :root[data-theme="made"] .runtime-setting-copy code,
   :root[data-theme="made"] .setting-provenance small { font-size: 10px; }
 }
+
+.ai-connections { max-width: 690px; margin-top: 18px; }
+.ai-connections .agent-list { margin-top: 0; }
+.ai-connections small.failed { color: var(--red); }
+.settings-advanced { max-width: 760px; margin-top: 26px; border-top: 1px solid var(--line); padding-top: 14px; }
+.settings-advanced > summary { color: var(--muted); cursor: pointer; font-size: 13px; }
+.provider-setup-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.provider-setup-dialog label small { color: var(--muted); font-size: 12px; font-weight: 400; letter-spacing: normal; line-height: 1.45; text-transform: none; }
+.provider-setup-dialog .provider-setup-note, .provider-setup-dialog .provider-setup-result { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.provider-setup-dialog .provider-setup-result { color: var(--green); }
+.provider-setup-advanced { margin-top: 12px; }
+.provider-setup-advanced > summary { color: var(--muted); cursor: pointer; font-size: 12px; }
+/* Opens from Settings, so it sits above it. */
+.provider-setup-backdrop { z-index: 150; }

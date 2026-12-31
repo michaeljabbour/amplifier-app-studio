@@ -1,5 +1,6 @@
 mod acp;
 mod agents;
+mod ai_connections;
 pub mod amplifier_home;
 mod catalog;
 #[cfg(desktop)]
@@ -350,6 +351,23 @@ async fn configure_provider(
 }
 
 #[tauri::command]
+async fn list_ai_connections() -> Result<Vec<ai_connections::Connection>, String> {
+    Ok(ai_connections::list())
+}
+
+#[tauri::command]
+async fn check_ai_connection(
+    provider_type: String,
+    api_key: Option<String>,
+    base_url: Option<String>,
+) -> Result<Vec<ai_connections::Model>, String> {
+    match api_key {
+        Some(key) => ai_connections::check_new(&provider_type, &key, base_url.as_deref()).await,
+        None => ai_connections::check_saved(&provider_type).await,
+    }
+}
+
+#[tauri::command]
 async fn transcription_status() -> Result<transcription::TranscriptionStatus, String> {
     Ok(transcription::status())
 }
@@ -626,6 +644,8 @@ pub fn run() {
             runtime_status,
             install_runtime,
             configure_provider,
+            list_ai_connections,
+            check_ai_connection,
             transcription_status,
             transcribe_audio,
             default_project_dir,

@@ -144,7 +144,7 @@ fn read_key_from_amplifier_home() -> Option<String> {
     parse_env_value(&contents, "OPENAI_API_KEY")
 }
 
-fn parse_env_value(contents: &str, name: &str) -> Option<String> {
+pub(crate) fn parse_env_value(contents: &str, name: &str) -> Option<String> {
     contents.lines().find_map(|line| {
         let line = line.trim().strip_prefix("export ").unwrap_or(line.trim());
         if line.is_empty() || line.starts_with('#') {
