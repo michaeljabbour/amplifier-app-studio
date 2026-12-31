@@ -142,7 +142,6 @@
     padding-inline: 5px;
   }
 
-  .plan-presence,
   .execution-presence,
   .inspector-toggle > span:last-child {
     display: none;
@@ -579,8 +578,8 @@
     font: 400 17px/1.45 var(--mobile-ui-font) !important;
   }
 
+  .home-capabilities { display: none; }
   .home-composer-tools { min-width: 0; overflow: hidden; }
-  .home-composer-tools > span,
   .home-location-control { display: none; }
   .home-composer-tools button { min-height: 38px; font: 600 13px/1 var(--mobile-ui-font); }
   .home-project-trigger > span { max-width: 112px; }
@@ -610,7 +609,6 @@
     margin: 0;
     background: transparent;
   }
-  .home-transport { display: none; }
 
   /* When the software keyboard is open, the task is composing. Collapse the
      decorative empty-state copy instead of allowing iOS to pan the app bar or

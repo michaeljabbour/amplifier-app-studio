@@ -62,6 +62,7 @@ describe("mobile layout contracts", () => {
     expect(mobileCss).toMatch(/\.footer-project,[\s\S]*\.footer-model,[\s\S]*display:\s*none/);
     expect(composerSource).toContain('"voice-active": dictating()');
     expect(coordinatorHomeSource).toContain('"voice-active": dictating()');
+    expect(mobileCss).not.toMatch(/\.home-composer-tools > span,/);
     expect(composerSource).toContain('class="composer-voice-guidance"');
     expect(coordinatorHomeSource).toContain('class="composer-voice-guidance"');
     expect(composerSource).toContain("textarea?.focus({ preventScroll: true })");

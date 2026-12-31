@@ -18,12 +18,12 @@ export interface RuntimeSettingDefinition {
 }
 
 export const RUNTIME_SETTINGS_SECTIONS: RuntimeSettingsSection[] = [
-  { id: "providers", title: "Providers", summary: "Credentials loaded when Amplifier starts" },
-  { id: "models-routing", title: "Models & routing", summary: "Routing matrix and opt-in behavior" },
-  { id: "bundles", title: "Bundles", summary: "Active, always-on, and deferred bundles" },
-  { id: "directory-access", title: "Directory access", summary: "Write boundaries and approval posture" },
-  { id: "notifications", title: "Notifications", summary: "Desktop and ntfy delivery" },
-  { id: "behavior", title: "Behavior", summary: "Context, compaction, hooks, pricing, and preflight" },
+  { id: "providers", title: "AI connections", summary: "Accounts and keys" },
+  { id: "models-routing", title: "Models", summary: "Which model does which work" },
+  { id: "bundles", title: "Bundles", summary: "What each session loads" },
+  { id: "directory-access", title: "File access", summary: "Where agents can write, and when they ask" },
+  { id: "notifications", title: "Notifications", summary: "Desktop and phone alerts" },
+  { id: "behavior", title: "Behavior", summary: "Context, pricing and startup checks" },
 ];
 
 export const RUNTIME_SETTINGS_FIELDS: RuntimeSettingDefinition[] = [

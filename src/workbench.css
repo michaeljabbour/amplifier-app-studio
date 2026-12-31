@@ -361,4 +361,3 @@
 .history-parent-unavailable { margin: 0 16px 12px; font-size: 12px; opacity: .7; }
 .history-directory > summary small { flex-shrink: 0; }
 
-.smart-tool-request textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; line-height: 1.5; }

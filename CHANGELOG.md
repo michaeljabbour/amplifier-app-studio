@@ -4,6 +4,15 @@ All notable Amplifier Studio changes are recorded here. Releases use tags of
 the form `studio-vX.Y.Z`; the GitHub release workflow is the sole supported
 path for signed public artifacts.
 
+## 0.1.84 — unreleased
+
+- Use Amplifier Reach for browser and computer work. It replaces the separate
+  Browser Use and App Use capabilities.
+- Group Settings into Everyday and Advanced, and search every section at once.
+- Simplify the home screen and capability list. Connection problems now appear once.
+- Open the capability list from the home screen, and show the microphone there on phones.
+- Remove the unused MuxPlex terminal adapter, unused code and outdated planning documents.
+
 ## 0.1.83 — unreleased
 
 - Point lockfile download links at the public npm registry.

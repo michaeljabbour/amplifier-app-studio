@@ -1409,7 +1409,7 @@ export function hostRequestFailureMessage(origin: string, caught: unknown, reque
 
 function requireBridgeToken(bridgeUrl = configuredBridgeUrl()): string {
   const token = configuredBridgeToken(bridgeUrl).trim();
-  if (!token) throw new Error("Access token required for this compute host. Open Connection settings to continue.");
+  if (!token) throw new Error("Access token required for this compute host. Open Settings, then Computers, to continue.");
   return token;
 }
 

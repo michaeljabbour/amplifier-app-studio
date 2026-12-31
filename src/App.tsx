@@ -770,7 +770,6 @@ export default function App() {
   };
 
   const openCapability = (capability: StudioCapability) => {
-    if (capability.activation !== "parallel-session") return;
     void openCapabilityDialog(capability);
   };
 
@@ -1052,6 +1051,7 @@ export default function App() {
             onInstall={() => void installLocalRuntime()}
             onConfigureProvider={() => setProviderSetupOpen(true)}
             providerSetupSupported={!sessionHomeHost()?.url && !usesWebBridge()}
+            onCapabilities={() => setCapabilitiesOpen(true)}
             onSettings={() => setSettingsOpen(true)}
             computeHost={sessionHomeHost()}
             computeAccessRequired={computeAccessRequired()}

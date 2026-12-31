@@ -139,7 +139,7 @@ export interface TerminalAttachment {
   close: () => void;
 }
 
-/** Backend-neutral boundary implemented by MuxPlex today and other PTY hosts later. */
+/** Backend-neutral boundary implemented by native tmux today. */
 export interface TerminalBackend {
   readonly host: TerminalHostIdentity;
   readonly project?: TerminalProjectIdentity;

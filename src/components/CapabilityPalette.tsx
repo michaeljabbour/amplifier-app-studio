@@ -20,16 +20,15 @@ export function CapabilityPalette(props: Props) {
       <section class="capability-palette" aria-label="Session capabilities">
         <header class="capability-heading">
           <div>
-            <div class="eyebrow">CAPABILITY LIBRARY</div>
-            <h2>What should Amplifier become?</h2>
-            <p>Choose an outcome. Studio composes the runtime and opens it beside your coordinator.</p>
+            <h2>Add a capability</h2>
+            <p>Each one opens in its own session, so your current work keeps going.</p>
           </div>
           <button type="button" class="icon-button" aria-label="Close capabilities" onClick={props.onClose}>×</button>
         </header>
 
         <Show when={props.catalogError} keyed>{(message) => (
           <div class="catalog-discovery-warning" role="status">
-            Amplifier's installed-bundle catalog could not be read: {message}. Pinned capabilities can still be fetched when launched.
+            Studio could not check what is installed: {message.replace(/\.+$/, "")}. You can still start any of these.
           </div>
         )}</Show>
 
@@ -44,26 +43,19 @@ export function CapabilityPalette(props: Props) {
                 </div>
                 <h3>{capability.name}</h3>
                 <strong>{capability.outcome}</strong>
-                <p>{capability.description}</p>
-                <footer>
+                <details class="capability-details">
+                  <summary>What it needs</summary>
+                  <p>{capability.description}</p>
                   <ul class="capability-requirements">
                     <For each={capability.requirements}>{(requirement) => <li>{requirement}</li>}</For>
                   </ul>
-                  <Show
-                    when={capability.activation === "parallel-session"}
-                    fallback={<span class="capability-included-status">{capability.action}</span>}
-                  >
-                    <button class="secondary-button" onClick={() => props.onLaunch(capability)}>{capability.action}</button>
-                  </Show>
+                </details>
+                <footer>
+                  <button type="button" class="secondary-button" onClick={() => props.onLaunch(capability)}>{capability.action}</button>
                 </footer>
               </article>
             );
           }}</For>
-        </div>
-
-        <div class="capability-footnote">
-          <strong>Active-session Autopilot</strong>
-          <span>Autopilot and terminal tools operate the coordinator already open. New tabs are reserved for genuinely independent runtimes that can execute in parallel.</span>
         </div>
       </section>
     </div>

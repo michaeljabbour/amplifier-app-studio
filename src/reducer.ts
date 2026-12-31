@@ -675,10 +675,6 @@ export function dismissAlert(state: SessionViewState, alertId: string): SessionV
   return { ...state, alerts: state.alerts.filter((alert) => alert.id !== alertId) };
 }
 
-export function markClosing(state: SessionViewState): SessionViewState {
-  return { ...state, phase: "closing", bootLabel: "Stopping runtime" };
-}
-
 export function markExited(
   state: SessionViewState,
   code: number | undefined,

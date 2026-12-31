@@ -42,10 +42,34 @@ interface Props {
 
 const SETTINGS_CONTEXTS_KEY = "amplifier-studio.settings-project-contexts";
 
-const STATIC_SECTIONS = [
-  { id: "appearance", title: "Appearance", summary: "Studio visual language" },
-  { id: "connection", title: "Connection", summary: "Compute hosts and access" },
+interface SettingsNavItem { id: string; title: string; summary: string; runtime: boolean }
+
+const runtimeItem = (id: string): SettingsNavItem => ({ ...RUNTIME_SETTINGS_SECTIONS.find((item) => item.id === id)!, runtime: true });
+
+export const SETTINGS_GROUPS: { label: string; items: SettingsNavItem[] }[] = [
+  { label: "Everyday", items: [
+    runtimeItem("providers"),
+    runtimeItem("models-routing"),
+    { id: "connection", title: "Computers", summary: "Where sessions run", runtime: false },
+    runtimeItem("notifications"),
+    { id: "appearance", title: "Appearance", summary: "How Studio looks", runtime: false },
+  ] },
+  { label: "Advanced", items: [
+    runtimeItem("directory-access"),
+    runtimeItem("bundles"),
+    runtimeItem("behavior"),
+    { id: "maintenance", title: "Maintenance", summary: "Runtime state and file paths", runtime: true },
+  ] },
 ];
+
+export function settingsGroupsMatching(query: string) {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return SETTINGS_GROUPS;
+  return SETTINGS_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) =>
+    `${item.title} ${item.summary}`.toLocaleLowerCase().includes(needle)
+    || settingsFieldsInSection(item.id).some((field) => `${field.label} ${field.path} ${field.help}`.toLocaleLowerCase().includes(needle))) }))
+    .filter((group) => group.items.length > 0);
+}
 
 export function StudioSettingsDialog(props: Props) {
   const reconnectHost = props.runtimeHosts.find((host) => host.id === props.reconnectHostId);
@@ -286,9 +310,8 @@ export function StudioSettingsDialog(props: Props) {
         <header class="settings-header">
           <div class="settings-wordmark" aria-hidden="true"><strong>AMPLIFIER</strong><span><i /><i /><i /><i /></span></div>
           <div>
-            <div class="eyebrow">STUDIO CONTROL CENTRE</div>
             <h2 id="studio-settings-title">Settings</h2>
-            <p>Durable Amplifier edits apply to the next session. Running sessions are never mutated.</p>
+            <p>Changes apply to new sessions. Running sessions stay as they are.</p>
           </div>
           <button type="button" class="icon-button settings-close" onClick={close} aria-label="Close settings">×</button>
         </header>
@@ -302,33 +325,28 @@ export function StudioSettingsDialog(props: Props) {
             <label class="settings-mobile-section-picker">
               <span>Settings section</span>
               <select value={section()} onChange={(event) => setSection(event.currentTarget.value)}>
-                <optgroup label="Studio">
-                  <For each={STATIC_SECTIONS}>{(item) => <option value={item.id}>{item.title}</option>}</For>
-                </optgroup>
-                <optgroup label="Amplifier runtime">
-                  <For each={RUNTIME_SETTINGS_SECTIONS}>{(item) => <option value={item.id} disabled={!props.runtimeSettingsAvailable}>{item.title}</option>}</For>
-                </optgroup>
-                <optgroup label="System">
-                  <option value="maintenance" disabled={!props.runtimeSettingsAvailable}>Maintenance</option>
-                </optgroup>
+                <For each={SETTINGS_GROUPS}>{(group) => (
+                  <optgroup label={group.label}>
+                    <For each={group.items}>{(item) => <option value={item.id} disabled={item.runtime && !props.runtimeSettingsAvailable}>{item.title}</option>}</For>
+                  </optgroup>
+                )}</For>
               </select>
             </label>
             <nav>
-              <For each={STATIC_SECTIONS}>{(item) => <SettingsNavButton item={item} active={section() === item.id} onSelect={() => setSection(item.id)} />}</For>
-              <div class="settings-nav-label">Amplifier runtime</div>
-              <For each={RUNTIME_SETTINGS_SECTIONS}>{(item) => (
-                <SettingsNavButton
-                  item={item}
-                  active={section() === item.id}
-                  disabled={!props.runtimeSettingsAvailable}
-                  count={settingsFieldsInSection(item.id).length}
-                  onSelect={() => setSection(item.id)}
-                />
+              <For each={settingsGroupsMatching(query())} fallback={<p class="settings-nav-empty" role="status">No settings match.</p>}>{(group) => (
+                <>
+                  <div class="settings-nav-label">{group.label}</div>
+                  <For each={group.items}>{(item) => (
+                    <SettingsNavButton
+                      item={item}
+                      active={section() === item.id}
+                      disabled={item.runtime && !props.runtimeSettingsAvailable}
+                      onSelect={() => setSection(item.id)}
+                    />
+                  )}</For>
+                </>
               )}</For>
-              <div class="settings-nav-label">System</div>
-              <SettingsNavButton item={{ id: "maintenance", title: "Maintenance", summary: "Runtime state and file paths" }} active={section() === "maintenance"} disabled={!props.runtimeSettingsAvailable} onSelect={() => setSection("maintenance")} />
             </nav>
-            <div class="settings-nav-footnote">29 durable runtime fields · 3 scopes · secrets redacted</div>
           </aside>
 
           <main class="settings-content">
@@ -410,13 +428,11 @@ function SettingsNavButton(props: {
   item: { id: string; title: string; summary: string };
   active: boolean;
   disabled?: boolean;
-  count?: number;
   onSelect: () => void;
 }) {
   return (
     <button type="button" class="settings-nav-item" classList={{ active: props.active }} aria-current={props.active ? "page" : undefined} disabled={props.disabled} onClick={props.onSelect}>
       <span><strong>{props.item.title}</strong><small>{props.item.summary}</small></span>
-      <Show when={props.count !== undefined}><i>{props.count}</i></Show>
     </button>
   );
 }
@@ -428,7 +444,7 @@ function SectionHeading(props: { kicker: string; title: string; description: str
 function AppearanceSection(props: { theme: StudioTheme; onTheme: (theme: StudioTheme) => void }) {
   return (
     <div class="settings-section">
-      <SectionHeading kicker="APPEARANCE" title="Choose the room you work in" description="The interface can carry MADE’s editorial warmth or the original Studio night treatment. Appearance changes preview immediately and persist when you save." />
+      <SectionHeading kicker="APPEARANCE" title="How Studio looks" description="Changes preview right away and are kept when you save." />
       <div class="theme-options" role="radiogroup" aria-label="Studio visual style">
         <button type="button" role="radio" aria-checked={props.theme === "made"} classList={{ selected: props.theme === "made" }} onClick={() => props.onTheme("made")}>
           <span class="theme-swatch made"><i /><i /><i /><i /></span>
@@ -439,7 +455,6 @@ function AppearanceSection(props: { theme: StudioTheme; onTheme: (theme: StudioT
           <strong>Studio Night</strong><small>The original dark workbench with blue machine-state accents.</small>
         </button>
       </div>
-      <div class="settings-callout"><strong>A theme, not a costume.</strong><p>The MADE option changes typography, palette, borders, density, and hierarchy while preserving Studio’s runtime states and accessibility semantics.</p></div>
     </div>
   );
 }
