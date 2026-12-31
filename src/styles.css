@@ -1071,9 +1071,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .provider-setup-dialog > p { margin: 0 0 18px; color: #7890a5; font-size: 11px; line-height: 1.55; }
 .provider-setup-dialog label { display: grid; gap: 7px; margin-top: 12px; color: #8ba0b3; font-size: 9px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
 .provider-setup-dialog input,.provider-setup-dialog select { width: 100%; border: 1px solid var(--line-strong); border-radius: 7px; background: #0e1b28; color: var(--text); padding: 10px 11px; font: inherit; font-size: 11px; text-transform: none; letter-spacing: normal; }
-.provider-setup-optional { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .provider-setup-dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-@media (max-width: 640px) { .provider-setup-optional { grid-template-columns: 1fr; gap: 0; } }
 @media (max-width: 640px) {
   .session-lifecycle-dialog > footer { align-items: stretch; flex-direction: column; padding-inline: 16px; }
   .session-lifecycle-dialog > footer > button { width: 100%; min-height: 44px; justify-content: center; }

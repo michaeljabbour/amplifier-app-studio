@@ -4,6 +4,12 @@ All notable Amplifier Studio changes are recorded here. Releases use tags of
 the form `studio-vX.Y.Z`; the GitHub release workflow is the sole supported
 path for signed public artifacts.
 
+## 0.1.86 — unreleased
+
+- Check an AI account before saving it, then pick from the models it offers.
+- Test any saved AI account, or replace its key, from Settings → AI connections.
+  The individual settings are still there under "Edit individual settings".
+
 ## 0.1.85 — unreleased
 
 - Run Claude, Codex, Gemini, Copilot or OpenCode in a Studio session on this

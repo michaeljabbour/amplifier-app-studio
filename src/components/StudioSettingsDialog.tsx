@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import {
   RUNTIME_SETTINGS_SECTIONS,
   runtimeSettingByPath,
@@ -8,6 +8,8 @@ import {
 } from "../settingsSchema";
 import type { ExternalAgent } from "../externalAgents";
 import { AgentsSection } from "./AgentsSection";
+import { AiConnectionsPanel } from "./AiConnectionsPanel";
+import type { AiConnection, AiModel } from "../transport";
 import { keepModalFocus } from "../focusTrap";
 import type { StudioTheme } from "../theme";
 import { isPathInsideRoot } from "../projectFolders";
@@ -44,6 +46,11 @@ interface Props {
   agentsLoading: boolean;
   onInstallAgent: (id: string) => Promise<void>;
   onRefreshAgents: () => Promise<void>;
+  /** Absent where Studio cannot reach this computer's saved accounts. */
+  aiConnections?: AiConnection[];
+  onRefreshAiConnections: () => Promise<void>;
+  onCheckAiConnection: (input: { providerType: string }) => Promise<AiModel[]>;
+  onConnectAi: (id?: string) => void;
   onSaveStudio: (theme: StudioTheme, sessionHomeHostId: string) => Promise<void>;
 }
 
@@ -113,6 +120,14 @@ export function StudioSettingsDialog(props: Props) {
   const [query, setQuery] = createSignal("");
   const [installingAgent, setInstallingAgent] = createSignal("");
 
+  const accountsPanel = () => (
+    <AiConnectionsPanel
+      connections={props.aiConnections || []}
+      onRefresh={props.onRefreshAiConnections}
+      onCheck={props.onCheckAiConnection}
+      onConnect={props.onConnectAi}
+    />
+  );
   const staged = createMemo(() => Object.values(changes()));
   const studioChanged = createMemo(() => theme() !== props.initialTheme
     || sessionHomeHostId() !== props.initialSessionHomeHostId);
@@ -424,6 +439,8 @@ export function StudioSettingsDialog(props: Props) {
                 onReload={() => void loadSettings(projectDir(), settingsHost())}
                 onStage={stage}
                 onClear={clearStage}
+                accountsShown={activeSection.id === "providers" && Boolean(props.aiConnections) && !settingsHost()?.url}
+                accounts={accountsPanel}
               />
             )}</Show>
             <Show when={section() === "maintenance"}><MaintenanceSection snapshot={snapshot()} loading={loading()} onReload={() => void loadSettings(projectDir(), settingsHost())} /></Show>
@@ -575,11 +592,16 @@ function RuntimeSection(props: {
   onReload: () => void;
   onStage: (field: RuntimeSettingDefinition, action: "set" | "unset", value?: string) => void;
   onClear: (path: string) => void;
+  /** Plain account controls, shown above the individual settings they manage. */
+  accountsShown: boolean;
+  accounts: () => JSX.Element;
 }) {
   const remoteHost = () => props.hosts.find((host) => host.id === props.settingsHostId)?.url;
   return (
     <div class="settings-section">
-      <SectionHeading kicker="AMPLIFIER RUNTIME" title={props.section.title} description={`${props.section.summary}. Each edit is staged, redacted for review, and applies when the next session starts.`} />
+      <SectionHeading kicker="AMPLIFIER RUNTIME" title={props.section.title} description={props.accountsShown
+        ? "Test an account or connect a new one. Testing is free. Connecting saves right away and applies to new sessions."
+        : `${props.section.summary}. Each edit is staged, redacted for review, and applies when the next session starts.`} />
       <label class="settings-target-host">
         <span>Settings host</span>
         <select value={props.settingsHostId} onChange={(event) => props.onSettingsHost(event.currentTarget.value)}>
@@ -587,6 +609,14 @@ function RuntimeSection(props: {
         </select>
         <small>Read and edit settings on this machine. Session home is selected separately under Connection.</small>
       </label>
+      <Show when={props.accountsShown} fallback={<RuntimeSettingsBody />}>
+        {props.accounts()}
+        <details class="settings-advanced"><summary>Edit individual settings</summary><RuntimeSettingsBody /></details>
+      </Show>
+    </div>
+  );
+
+  function RuntimeSettingsBody() { return (<>
       <div class="settings-context-bar">
         <div><span>Project context</span><strong title={props.projectDir}>{props.projectDir || "No project selected"}</strong></div>
         <Show when={remoteHost()} fallback={
@@ -631,8 +661,7 @@ function RuntimeSection(props: {
           </div>
         </Show>
       </Show>
-    </div>
-  );
+    </>); }
 }
 
 function RuntimeField(props: {

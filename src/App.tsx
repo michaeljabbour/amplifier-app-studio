@@ -61,7 +61,9 @@ import {
   createGuiId,
   addBundle,
   cloneGithubRepository,
+  checkAiConnection,
   configureProvider,
+  listAiConnections,
   configuredBridgeToken,
   defaultProjectDir,
   durableRuntimeHostForSession,
@@ -95,6 +97,7 @@ import {
   isDesktopRuntime,
   isTauriRuntime,
   isMobileRuntime,
+  type AiConnection,
   type RuntimeStatus,
   type RuntimeHost,
   type TranscriptionStatus,
@@ -152,6 +155,18 @@ export default function App() {
   const setSettingsOpen = (open: boolean) => setSettingsEntry(open ? {} : undefined);
   const [studioTheme, setStudioTheme] = createSignal<StudioTheme>(loadStudioTheme());
   const [providerSetupOpen, setProviderSetupOpen] = createSignal(false);
+  const [providerSetupId, setProviderSetupId] = createSignal<string>();
+  const [aiConnections, setAiConnections] = createSignal<AiConnection[]>([]);
+  const refreshAiConnections = async () => { setAiConnections(await listAiConnections()); };
+  const openProviderSetup = async (id?: string) => {
+    setProviderSetupId(id);
+    try {
+      await refreshAiConnections();
+      setProviderSetupOpen(true);
+    } catch (error) {
+      setRuntimeError(cleanError(error));
+    }
+  };
   const [capabilitiesOpen, setCapabilitiesOpen] = createSignal(false);
   const [transport, setTransport] = createSignal(transportLabel());
   const [catalog, setCatalog] = createSignal<CapabilityCatalog>({ bundles: [], providers: [] });
@@ -1087,7 +1102,7 @@ export default function App() {
             onChooseProject={chooseHomeProject}
             remoteRuntime={Boolean(sessionHomeHost()?.url) || usesWebBridge()}
             onInstall={() => void installLocalRuntime()}
-            onConfigureProvider={() => setProviderSetupOpen(true)}
+            onConfigureProvider={() => void openProviderSetup()}
             providerSetupSupported={!sessionHomeHost()?.url && !usesWebBridge()}
             onCapabilities={() => setCapabilitiesOpen(true)}
             agents={usableAgents()}
@@ -1358,6 +1373,10 @@ export default function App() {
           onPickProjectDir={pickProjectDirectory}
           agents={agents()}
           agentsAvailable={isDesktopRuntime()}
+          aiConnections={isDesktopRuntime() ? aiConnections() : undefined}
+          onRefreshAiConnections={refreshAiConnections}
+          onCheckAiConnection={checkAiConnection}
+          onConnectAi={(id) => void openProviderSetup(id)}
           agentsLoading={agentsLoading()}
           onInstallAgent={async (id) => { setAgents(await installAgent(id)); }}
           onRefreshAgents={refreshAgents}
@@ -1427,11 +1446,15 @@ export default function App() {
       </Show>
       <Show when={providerSetupOpen()}>
         <ProviderSetupDialog
+          connections={aiConnections()}
+          initialProvider={providerSetupId()}
+          check={checkAiConnection}
           configure={configureProvider}
           onClose={() => setProviderSetupOpen(false)}
           onConfigured={(status) => {
             setRuntime(status);
             setRuntimeError(undefined);
+            void refreshAiConnections();
             void refreshTranscription();
             void refreshCatalog();
           }}
