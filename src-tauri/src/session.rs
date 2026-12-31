@@ -1,3 +1,5 @@
+use crate::acp::{AcpSession, Output};
+use crate::agents;
 use crate::protocol::{
     require_object, ProcessExit, ProcessLog, SessionEvent, StartSessionOptions, StartSessionResult,
 };
@@ -19,7 +21,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, Command},
-    sync::{watch, Mutex, RwLock},
+    sync::{mpsc, watch, Mutex, RwLock},
     time::{sleep, timeout, Instant},
 };
 
@@ -86,6 +88,126 @@ struct SessionHandle {
     sink: AttachedSink,
     resume_identity: Option<(String, String)>,
     detached_owner: bool,
+    /// Present when the process is an external agent rather than the Amplifier runtime.
+    agent: Option<Arc<AgentLink>>,
+}
+
+/// The live connection to an external agent. Its stdin belongs to a writer task, so translating a
+/// message never waits on the agent and message order always matches translation order.
+struct AgentLink {
+    name: &'static str,
+    session: Mutex<AcpSession>,
+    writer: std::sync::Mutex<Option<mpsc::UnboundedSender<Value>>>,
+    failure: std::sync::Mutex<Option<String>>,
+    stopping: AtomicBool,
+}
+
+impl AgentLink {
+    fn new(name: &'static str, session: AcpSession, stdin: ChildStdin) -> Arc<Self> {
+        let (writer, mut messages) = mpsc::unbounded_channel::<Value>();
+        tokio::spawn(async move {
+            let mut stdin = stdin;
+            // Closing the channel drops stdin, which is how an agent is told to exit.
+            while let Some(message) = messages.recv().await {
+                let mut line = message.to_string().into_bytes();
+                line.push(b'\n');
+                if stdin.write_all(&line).await.is_err() || stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+        });
+        Arc::new(Self {
+            name,
+            session: Mutex::new(session),
+            writer: std::sync::Mutex::new(Some(writer)),
+            failure: std::sync::Mutex::new(None),
+            stopping: AtomicBool::new(false),
+        })
+    }
+
+    fn write(&self, messages: Vec<Value>) -> bool {
+        let writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        match writer.as_ref() {
+            Some(writer) => messages
+                .into_iter()
+                .all(|message| writer.send(message).is_ok()),
+            None => false,
+        }
+    }
+
+    fn close(&self) {
+        self.writer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+    }
+
+    /// Translate under the lock and publish before releasing it, so records reach the UI in the
+    /// order they were produced even when the user and the agent act at once.
+    async fn exchange(
+        &self,
+        sink: &EventSink,
+        gui_id: &str,
+        translate: impl FnOnce(&mut AcpSession) -> Output,
+    ) -> Result<(), String> {
+        let mut session = self.session.lock().await;
+        let output = translate(&mut session);
+        let delivered = self.write(output.writes);
+        for record in output.records {
+            deliver_value(sink, gui_id, "record", record).await;
+        }
+        if let Some(failure) = output.failure {
+            *self
+                .failure
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = Some(failure);
+            self.close();
+        }
+        if delivered {
+            Ok(())
+        } else {
+            Err(format!("{} is no longer running", self.name))
+        }
+    }
+
+    async fn stop(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        let messages = self.session.lock().await.shutdown();
+        self.write(messages);
+        self.close();
+    }
+
+    fn exit(&self, code: Option<i32>) -> ProcessExit {
+        let failure = self
+            .failure
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        if self.stopping.load(Ordering::SeqCst) {
+            return ProcessExit {
+                code: Some(0),
+                message: "Session closed cleanly".to_owned(),
+            };
+        }
+        if let Some(message) = failure {
+            // The agent exits cleanly once Studio closes its input, but the session still failed.
+            return ProcessExit {
+                code: Some(1),
+                message,
+            };
+        }
+        ProcessExit {
+            code,
+            message: match code {
+                Some(0) => format!("{} closed the session", self.name),
+                Some(code) => format!("{} stopped unexpectedly (code {code})", self.name),
+                None => format!("{} stopped unexpectedly", self.name),
+            },
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -162,6 +284,30 @@ impl SessionManager {
             options.provider.as_deref(),
             options.model.as_deref(),
         )?;
+        let agent = match options.agent.as_deref() {
+            None => None,
+            Some(id) => {
+                // An external agent follows its own permission rules. The runtime policy that
+                // protects a shared computer cannot constrain it, so it stays with whoever is
+                // sitting at this one.
+                if network_principal.is_some() {
+                    return Err(
+                        "External agents run only in Studio on this computer, not over a connection."
+                            .to_owned(),
+                    );
+                }
+                if options.resume_id.is_some() {
+                    return Err("Studio cannot reopen an external agent's session yet".to_owned());
+                }
+                if options.bundle.is_some() || options.model.is_some() || options.mode.is_some() {
+                    return Err(
+                        "Bundles, modes and model overrides apply only to Amplifier sessions"
+                            .to_owned(),
+                    );
+                }
+                Some(agents::command(id).await?)
+            }
+        };
 
         let project_dir = canonical_project_dir(&options.project_dir)?;
         let project_dir_string = project_dir.to_string_lossy().into_owned();
@@ -186,35 +332,20 @@ impl SessionManager {
             }
         }
 
-        let binary = runtime_setup::binary_or_command();
         let detached_owner = network_principal.is_some();
-        let mut command = Command::new(&binary);
-        if let Some(path) = runtime_setup::runtime_path(&binary) {
-            command.env("PATH", path);
-        }
-        command.arg("serve");
-        push_option(&mut command, "--bundle", options.bundle.as_deref());
-        push_option(&mut command, "--model", options.model.as_deref());
-        push_option(&mut command, "--provider", options.provider.as_deref());
-        push_option(&mut command, "--mode", options.mode.as_deref());
-        if let Some(resume_id) = options.resume_id.as_deref() {
-            // `--attach` first joins a live owner and only falls back to a
-            // stored resume. This preserves serve's no-double-writer rule if
-            // a terminal process happens to own the selected session.
-            command.arg("--attach").arg(resume_id);
-        }
-        command.arg("--attachable");
-        if detached_owner {
-            command.arg("--detached");
-        }
-        if let Some(principal) = network_principal {
-            command
-                .arg("--peer-principal")
-                .arg(principal.id)
-                .arg("--peer-kind")
-                .arg(principal.kind)
-                .arg("--peer-permissions")
-                .arg(principal.permissions);
+        let program = agent
+            .as_ref()
+            .map_or_else(runtime_setup::binary_or_command, |agent| {
+                agent.program.clone()
+            });
+        let mut command = Command::new(&program);
+        if let Some(agent) = &agent {
+            command.args(agent.args()).env("PATH", &agent.path);
+            command.envs(agent.env.iter().map(|(name, value)| (name, value)));
+            // Set when Studio itself was started by Claude Code, which refuses to nest.
+            command.env_remove("CLAUDECODE");
+        } else {
+            configure_runtime(&mut command, &program, &options, network_principal);
         }
         command
             .current_dir(&project_dir)
@@ -247,10 +378,13 @@ impl SessionManager {
         };
 
         let mut child = command.spawn().map_err(|error| {
-            format!(
-                "Could not start {}: {error}. Install the Amplifier runtime at ~/.local/bin or on PATH.",
-                binary.display()
-            )
+            match &agent {
+                Some(agent) => format!("Could not start {}: {error}", agent.spec.name),
+                None => format!(
+                    "Could not start {}: {error}. Install the Amplifier runtime at ~/.local/bin or on PATH.",
+                    program.display()
+                ),
+            }
         })?;
         // Serialize the post-spawn gate and insertion with stop_all's map
         // snapshot. If shutdown won the race, this child never becomes owned
@@ -292,20 +426,30 @@ impl SessionManager {
         let stderr = child.stderr.take();
         let attachment_id = self.next_attachment.fetch_add(1, Ordering::Relaxed);
         let attached_sink = attached_sink(Some((attachment_id, sink)));
+        let (stdin, agent) = match agent {
+            None => (Some(stdin), None),
+            Some(agent) => {
+                let session =
+                    AcpSession::new(agent.spec.name, agent.spec.sign_in, project_dir.clone());
+                (None, Some(AgentLink::new(agent.spec.name, session, stdin)))
+            }
+        };
         let handle = SessionHandle {
             child: Arc::new(Mutex::new(child)),
-            stdin: Arc::new(Mutex::new(Some(stdin))),
+            stdin: Arc::new(Mutex::new(stdin)),
             sink: attached_sink.clone(),
             resume_identity: options
                 .resume_id
                 .clone()
                 .map(|resume_id| (project_dir_string.clone(), resume_id)),
             detached_owner,
+            agent,
         };
         tracing::info!(
             gui_id = %options.gui_id,
             project_dir = %project_dir_string,
             resume_id = ?options.resume_id,
+            agent = ?options.agent,
             detached_owner,
             "runtime session started",
         );
@@ -313,10 +457,17 @@ impl SessionManager {
         drop(sessions);
 
         let routed_sink = routed_sink(attached_sink.clone());
+        if let Some(agent) = &handle.agent {
+            // A failed first write means the process already ended, which the exit reports.
+            let _ = agent
+                .exchange(&routed_sink, &options.gui_id, AcpSession::start)
+                .await;
+        }
         let mut readers = vec![spawn_stdout_reader(
             routed_sink.clone(),
             options.gui_id.clone(),
             stdout,
+            handle.agent.clone(),
         )];
         if let Some(stderr) = stderr {
             readers.push(spawn_stderr_reader(
@@ -342,6 +493,7 @@ impl SessionManager {
             attached_sink,
             options.gui_id.clone(),
             handle.child.clone(),
+            handle.agent.clone(),
             readers,
         );
 
@@ -460,6 +612,12 @@ impl SessionManager {
             .get(gui_id)
             .cloned()
             .ok_or_else(|| format!("live session '{gui_id}' was not found"))?;
+        if let Some(agent) = &handle.agent {
+            let sink = routed_sink(handle.sink.clone());
+            return agent
+                .exchange(&sink, gui_id, |session| session.on_op(&op))
+                .await;
+        }
         let mut stdin = handle.stdin.lock().await;
         let stdin = stdin
             .as_mut()
@@ -482,6 +640,10 @@ impl SessionManager {
             Some(handle) => handle,
             None => return Ok(false),
         };
+
+        if let Some(agent) = &handle.agent {
+            agent.stop().await;
+        }
 
         // A network owner deliberately survives EOF, so an explicit stop must
         // send quit. Local desktop owners retain the older interrupt + EOF
@@ -606,6 +768,7 @@ impl SessionManager {
         attached_sink: AttachedSink,
         gui_id: String,
         child: Arc<Mutex<Child>>,
+        agent: Option<Arc<AgentLink>>,
         readers: Vec<tokio::task::JoinHandle<()>>,
     ) {
         let sessions = self.sessions.clone();
@@ -632,7 +795,17 @@ impl SessionManager {
             };
 
             let code = status.as_ref().and_then(std::process::ExitStatus::code);
-            deliver_exit_and_remove_session(&sessions, &attached_sink, &gui_id, readers, code)
+            let Some(agent) = agent else {
+                deliver_exit_and_remove_session(&sessions, &attached_sink, &gui_id, readers, code)
+                    .await;
+                return;
+            };
+            // The agent's last message can explain the exit, so read all of it first.
+            for reader in readers {
+                let _ = reader.await;
+            }
+            let exit = agent.exit(code);
+            deliver_exit_and_remove_session(&sessions, &attached_sink, &gui_id, Vec::new(), exit)
                 .await;
         });
     }
@@ -643,14 +816,14 @@ async fn deliver_exit_and_remove_session(
     attached_sink: &AttachedSink,
     gui_id: &str,
     readers: Vec<tokio::task::JoinHandle<()>>,
-    code: Option<i32>,
+    exit: impl Into<ProcessExit>,
 ) {
     deliver_exit_and_remove_session_with_grace(
         sessions,
         attached_sink,
         gui_id,
         readers,
-        code,
+        exit,
         EVENT_REATTACH_GRACE,
     )
     .await;
@@ -661,7 +834,7 @@ async fn deliver_exit_and_remove_session_with_grace(
     attached_sink: &AttachedSink,
     gui_id: &str,
     readers: Vec<tokio::task::JoinHandle<()>>,
-    code: Option<i32>,
+    exit: impl Into<ProcessExit>,
     reattach_grace: Duration,
 ) {
     // Keep the handle and attachment lease available while the final reader
@@ -671,14 +844,12 @@ async fn deliver_exit_and_remove_session_with_grace(
         let _ = reader.await;
     }
 
+    let exit: ProcessExit = exit.into();
+    let code = exit.code;
     let exit = SessionEvent {
         gui_id: gui_id.to_owned(),
         channel: "exit",
-        payload: serde_json::to_value(ProcessExit {
-            code,
-            message: exit_message(code),
-        })
-        .unwrap_or_else(|error| {
+        payload: serde_json::to_value(exit).unwrap_or_else(|error| {
             serde_json::json!({
                 "code": code,
                 "message": format!("Could not serialize runtime exit: {error}"),
@@ -973,15 +1144,22 @@ fn spawn_stdout_reader(
     sink: EventSink,
     gui_id: String,
     stdout: tokio::process::ChildStdout,
+    agent: Option<Arc<AgentLink>>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
         loop {
             match lines.next_line().await {
                 Ok(Some(line)) => match serde_json::from_str::<Value>(&line) {
-                    Ok(record) if record.is_object() => {
-                        deliver_value(&sink, &gui_id, "record", record).await;
-                    }
+                    Ok(record) if record.is_object() => match &agent {
+                        // A write fails only when the agent is ending, which its exit reports.
+                        Some(agent) => {
+                            let _ = agent
+                                .exchange(&sink, &gui_id, |session| session.on_message(&record))
+                                .await;
+                        }
+                        None => deliver_value(&sink, &gui_id, "record", record).await,
+                    },
                     _ => deliver_log(&sink, &gui_id, "stdout", line).await,
                 },
                 Ok(None) => {
@@ -1075,6 +1253,15 @@ async fn deliver_value(sink: &EventSink, gui_id: &str, channel: &'static str, pa
     }
 }
 
+impl From<Option<i32>> for ProcessExit {
+    fn from(code: Option<i32>) -> Self {
+        Self {
+            code,
+            message: exit_message(code),
+        }
+    }
+}
+
 fn exit_message(code: Option<i32>) -> String {
     match code {
         Some(0) => "Session closed cleanly".to_owned(),
@@ -1090,6 +1277,42 @@ fn canonical_project_dir(value: &str) -> Result<PathBuf, String> {
     // Now trims. attach_resume passes a caller-supplied &str straight through, so this path
     // previously rejected a directory that store.rs accepted.
     crate::project_dir::canonical_project_dir(value)
+}
+
+fn configure_runtime(
+    command: &mut Command,
+    program: &std::path::Path,
+    options: &StartSessionOptions,
+    network_principal: Option<NetworkPrincipal>,
+) {
+    let detached_owner = network_principal.is_some();
+    if let Some(path) = runtime_setup::runtime_path(program) {
+        command.env("PATH", path);
+    }
+    command.arg("serve");
+    push_option(command, "--bundle", options.bundle.as_deref());
+    push_option(command, "--model", options.model.as_deref());
+    push_option(command, "--provider", options.provider.as_deref());
+    push_option(command, "--mode", options.mode.as_deref());
+    if let Some(resume_id) = options.resume_id.as_deref() {
+        // `--attach` first joins a live owner and only falls back to a
+        // stored resume. This preserves serve's no-double-writer rule if
+        // a terminal process happens to own the selected session.
+        command.arg("--attach").arg(resume_id);
+    }
+    command.arg("--attachable");
+    if detached_owner {
+        command.arg("--detached");
+    }
+    if let Some(principal) = network_principal {
+        command
+            .arg("--peer-principal")
+            .arg(principal.id)
+            .arg("--peer-kind")
+            .arg(principal.kind)
+            .arg("--peer-permissions")
+            .arg(principal.permissions);
+    }
 }
 
 fn push_option(command: &mut Command, flag: &str, value: Option<&str>) {
@@ -1196,6 +1419,7 @@ mod tests {
                     provider: None,
                     mode: None,
                     resume_id: None,
+                    agent: None,
                 },
                 sink,
             )
@@ -1314,6 +1538,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: None,
                 detached_owner: false,
+                agent: None,
             },
         );
 
@@ -1384,6 +1609,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: None,
                 detached_owner: false,
+                agent: None,
             },
         );
 
@@ -1466,6 +1692,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: None,
                 detached_owner: false,
+                agent: None,
             },
         );
 
@@ -1581,6 +1808,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: Some((project_path.clone(), "durable-delayed".to_owned())),
                 detached_owner: true,
+                agent: None,
             },
         );
         assert!(manager.detach("delayed-reconnect", 1).await.unwrap());
@@ -1671,6 +1899,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: None,
                 detached_owner: false,
+                agent: None,
             },
         );
         assert!(manager.detach("post-detach-tail", 1).await.unwrap());
@@ -1765,6 +1994,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: Some((project_path.clone(), "durable-restore".to_owned())),
                 detached_owner: true,
+                agent: None,
             },
         );
 
@@ -1851,6 +2081,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: None,
                 detached_owner: false,
+                agent: None,
             },
         );
 
@@ -2118,6 +2349,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: Some((project_path.clone(), "durable-final".to_owned())),
                 detached_owner: true,
+                agent: None,
             },
         );
 
@@ -2204,6 +2436,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: Some((project_path.clone(), "durable-terminal".to_owned())),
                 detached_owner: true,
+                agent: None,
             },
         );
 
@@ -2277,6 +2510,7 @@ mod tests {
                 sink: replacement_slot,
                 resume_identity: None,
                 detached_owner: false,
+                agent: None,
             },
         );
         assert!(manager
@@ -2313,6 +2547,7 @@ mod tests {
                 sink: sink_slot.clone(),
                 resume_identity: None,
                 detached_owner: false,
+                agent: None,
             },
         );
 
@@ -2389,6 +2624,7 @@ mod tests {
                 sink: new_slot.clone(),
                 resume_identity: None,
                 detached_owner: false,
+                agent: None,
             },
         );
 
@@ -2468,6 +2704,7 @@ mod tests {
                 sink: sink_slot,
                 resume_identity: Some((project_path.clone(), "durable-123".to_owned())),
                 detached_owner: true,
+                agent: None,
             },
         );
 
@@ -2483,5 +2720,176 @@ mod tests {
             .await
             .unwrap());
         child.lock().await.kill().await.unwrap();
+    }
+
+    fn agent_options(agent: &str, project_dir: &std::path::Path) -> StartSessionOptions {
+        StartSessionOptions {
+            gui_id: "external-agent".to_owned(),
+            project_dir: project_dir.to_string_lossy().into_owned(),
+            bundle: None,
+            model: None,
+            provider: None,
+            mode: None,
+            resume_id: None,
+            agent: Some(agent.to_owned()),
+        }
+    }
+
+    #[tokio::test]
+    async fn external_agents_are_refused_over_the_network_and_with_amplifier_options() {
+        let project = tempfile::tempdir().unwrap();
+        let manager = SessionManager::default();
+        let principal = NetworkPrincipal {
+            id: "studio-web:test".to_owned(),
+            kind: "human",
+            permissions: "read,write,control",
+        };
+        let refused = manager
+            .start_network_attached(
+                agent_options("gemini", project.path()),
+                sync_sink(|_| true),
+                principal,
+            )
+            .await
+            .unwrap_err();
+        assert!(refused.contains("only in Studio on this computer"));
+
+        let mut resumed = agent_options("gemini", project.path());
+        resumed.resume_id = Some("old".to_owned());
+        assert!(manager
+            .start(resumed, sync_sink(|_| true))
+            .await
+            .unwrap_err()
+            .contains("cannot reopen"));
+
+        let mut bundled = agent_options("gemini", project.path());
+        bundled.bundle = Some("foundation".to_owned());
+        assert!(manager
+            .start(bundled, sync_sink(|_| true))
+            .await
+            .unwrap_err()
+            .contains("apply only to Amplifier"));
+
+        assert!(manager
+            .start(
+                agent_options("/bin/sh", project.path()),
+                sync_sink(|_| true)
+            )
+            .await
+            .unwrap_err()
+            .contains("does not know"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_agent_start_reaches_the_user_instead_of_a_clean_exit() {
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let session = AcpSession::new("Gemini", "gemini", PathBuf::from("/tmp"));
+        let link = AgentLink::new("Gemini", session, child.stdin.take().unwrap());
+        let sink = sync_sink(|_| true);
+        link.exchange(&sink, "gui", AcpSession::start)
+            .await
+            .unwrap();
+        let denied = serde_json::json!({
+            "jsonrpc": "2.0", "id": 0,
+            "error": { "code": -32000, "message": "Authentication required" },
+        });
+        let _ = link
+            .exchange(&sink, "gui", |session| session.on_message(&denied))
+            .await;
+
+        // Closing the connection lets the process end by itself.
+        let status = timeout(Duration::from_secs(5), child.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        let exit = link.exit(status.code());
+        assert_eq!(exit.code, Some(1));
+        assert!(exit.message.contains("Run `gemini` in Terminal"));
+        let late = serde_json::json!({ "op": "submit", "text": "hi" });
+        assert!(
+            !link.write(vec![late]),
+            "a closed connection must refuse writes"
+        );
+    }
+
+    /// Runs a real agent with the user's own login, so it is opt-in:
+    /// `STUDIO_LIVE_AGENT=gemini cargo test --lib live_agent -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "uses a real agent and its account"]
+    async fn live_agent_completes_a_file_task() {
+        let agent = std::env::var("STUDIO_LIVE_AGENT").expect("set STUDIO_LIVE_AGENT");
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(
+            project.path().join("note.txt"),
+            "The launch code is heron.\n",
+        )
+        .unwrap();
+        let manager = SessionManager::default();
+        let (records, mut incoming) = mpsc::unbounded_channel::<(String, Value)>();
+        let sink = sync_sink(move |event| {
+            let _ = records.send((event.channel.to_owned(), event.payload.clone()));
+            true
+        });
+        let gui_id = manager
+            .start(agent_options(&agent, project.path()), sink)
+            .await
+            .unwrap()
+            .gui_id;
+        let mut log = Vec::new();
+        let finished = timeout(Duration::from_secs(90), async {
+            while let Some((channel, payload)) = incoming.recv().await {
+                if channel == "log" {
+                    continue;
+                }
+                let kind = payload["type"].as_str().unwrap_or(&channel).to_owned();
+                log.push(payload.clone());
+                match kind.as_str() {
+                    "session.started" => manager
+                        .send(&gui_id, serde_json::json!({ "op": "submit", "text":
+                            "Read note.txt, then create a file reply.txt containing only the launch code. Then answer in one short sentence." }))
+                        .await
+                        .unwrap(),
+                    "approval.required" => {
+                        let choice = payload["options"].as_array().unwrap().iter()
+                            .filter_map(Value::as_str)
+                            .find(|name| !name.contains("session") && !name.to_lowercase().contains("always"))
+                            .unwrap();
+                        manager.send(&gui_id, serde_json::json!({ "op": "approve",
+                            "ticket_id": payload["ticket_id"], "choice": choice })).await.unwrap();
+                    }
+                    "turn.completed" | "error" | "exit" => return payload,
+                    _ => {}
+                }
+            }
+            Value::Null
+        })
+        .await;
+        if let Ok(path) = std::env::var("STUDIO_LIVE_LOG") {
+            let lines: Vec<_> = log.iter().map(Value::to_string).collect();
+            std::fs::write(path, lines.join("\n")).unwrap();
+        }
+        let finished = finished.expect("the agent did not finish in time");
+        println!("{agent}: {finished}");
+        assert_eq!(finished["type"], "turn.completed");
+        assert!(!finished["response"].as_str().unwrap().is_empty());
+        let reply = std::fs::read_to_string(project.path().join("reply.txt")).unwrap();
+        assert_eq!(reply.trim(), "heron");
+        assert!(manager.stop(&gui_id).await.unwrap());
+        let exit = timeout(Duration::from_secs(10), async {
+            loop {
+                let (channel, payload) = incoming.recv().await.unwrap();
+                if channel == "exit" {
+                    return payload;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(exit["code"], 0);
     }
 }

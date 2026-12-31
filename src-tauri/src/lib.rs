@@ -1,3 +1,5 @@
+mod acp;
+mod agents;
 pub mod amplifier_home;
 mod catalog;
 #[cfg(desktop)]
@@ -313,6 +315,18 @@ async fn store_runtime_host_token(id: String, token: String) -> Result<(), Strin
         .map_err(|error| format!("Host credential task failed: {error}"))?
 }
 
+#[cfg(desktop)]
+#[tauri::command]
+async fn list_agents() -> Result<Vec<agents::AgentStatus>, String> {
+    Ok(agents::list().await)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn install_agent(id: String) -> Result<Vec<agents::AgentStatus>, String> {
+    agents::install(&id).await
+}
+
 #[tauri::command]
 async fn runtime_status() -> Result<runtime_setup::RuntimeStatus, String> {
     tauri::async_runtime::spawn_blocking(runtime_setup::status)
@@ -621,6 +635,10 @@ pub fn run() {
             mobile_credentials::resolve_mobile_bridge_token,
             #[cfg(mobile)]
             mobile_credentials::delete_mobile_bridge_token,
+            #[cfg(desktop)]
+            list_agents,
+            #[cfg(desktop)]
+            install_agent,
             #[cfg(desktop)]
             clone_github_repository,
             #[cfg(desktop)]
