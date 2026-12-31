@@ -25,6 +25,7 @@ import {
 import { estimateRunPodCost, mergeCostBasis, type CostBasis } from "./costEstimate";
 import { splitDocumentAttachments } from "./attachments";
 import { discoverOutputArtifacts as outputArtifacts, outputTargetInput, outputToolFailed, toolInputPaths } from "./outputDiscovery";
+import { agentLabel } from "./externalAgents";
 import { consumeStream, reduceStream } from "./streaming";
 
 type NewTranscriptBlock = TranscriptBlock extends infer Block
@@ -50,6 +51,8 @@ export function createSessionState(
     expectedHistoryEvents?: number;
     capabilityId?: string;
     capabilityName?: string;
+    agentId?: string;
+    agentName?: string;
   },
 ): SessionViewState {
   return {
@@ -59,6 +62,8 @@ export function createSessionState(
     hostUrl: input.hostUrl,
     capabilityId: input.capabilityId,
     capabilityName: input.capabilityName,
+    agentId: input.agentId,
+    agentName: input.agentName,
     projectDir: input.projectDir,
     requestedBundle: input.bundle,
     requestedModel: input.model,
@@ -69,11 +74,11 @@ export function createSessionState(
     title: usableSessionTitle(input.resumeName)
       || input.capabilityName
       || (input.resumeId ? "Restoring saved work" : "New session"),
-    bundle: input.bundle || "default bundle",
+    bundle: input.bundle || input.agentName || "default bundle",
     model: "starting…",
     mode: input.mode || "auto",
     phase: "starting",
-    bootLabel: input.resumeId ? "Restoring session" : "Launching runtime",
+    bootLabel: input.resumeId ? "Restoring session" : input.agentName ? `Starting ${input.agentName}` : "Launching runtime",
     busy: false,
     composerDraft: "",
     composerAttachments: [],
@@ -164,8 +169,9 @@ export function reduceRecord(state: SessionViewState, record: ProtocolRecord): S
         activity: "Waiting for approval",
         pendingApproval: {
           ticketId: stringValue(record.ticket_id),
-          prompt: stringValue(record.prompt, "Amplifier needs approval"),
+          prompt: stringValue(record.prompt, `${agentLabel(next)} needs approval`),
           options: stringList(record.options),
+          canRefuse: record.can_refuse === true || undefined,
           sessionId: stringValue(record.session_id) || undefined,
           parentId: stringValue(record.parent_id) || undefined,
           toolCallId: stringValue(record.tool_call_id) || undefined,
@@ -180,7 +186,7 @@ export function reduceRecord(state: SessionViewState, record: ProtocolRecord): S
     case "approval.result": {
       if (record.ok !== false) return next;
       const ticketId = stringValue(record.ticket_id);
-      const error = stringValue(record.error, "Amplifier did not accept that approval response");
+      const error = stringValue(record.error, `${agentLabel(next)} did not accept that approval response`);
       const pendingApproval = next.pendingApproval?.ticketId === ticketId
         ? { ...next.pendingApproval, submissionError: error }
         : next.pendingApproval;
@@ -208,6 +214,10 @@ export function reduceRecord(state: SessionViewState, record: ProtocolRecord): S
         ...next,
         context: contextFromRecord(next.context, record),
       };
+    case "agent.models": {
+      const models = Array.isArray(record.models) ? record.models.filter(isRecord).filter((model) => typeof model.id === "string").map((model) => ({ id: String(model.id), name: stringValue(model.name, String(model.id)), description: stringValue(model.description) })) : [];
+      return { ...next, agentModels: { current: stringValue(record.current), models }, model: stringValue(record.label, next.model) };
+    }
     case "model.state":
       return { ...next, model: record.ok === true ? stringValue(record.model, next.model) : next.model, modelPending: undefined, modelError: record.ok === false ? stringValue(record.detail, "The runtime did not apply the model change") : undefined };
     case "modes.state": {
@@ -453,7 +463,9 @@ export function reduceRecord(state: SessionViewState, record: ProtocolRecord): S
       return appendBlock({ ...next, busy: true, activity: "Continuing with your course correction" }, {
         kind: "notice",
         level: "info",
-        text: count === 1
+        text: next.agentName
+          ? `${next.agentName} finished that turn and is now working on what you sent during it.`
+          : count === 1
           ? "Your course correction arrived after the last model boundary. Amplifier is continuing with it as a follow-up turn."
           : `${count} course corrections arrived after the last model boundary. Amplifier is continuing with them as follow-up turns.`,
       });
@@ -558,7 +570,7 @@ export function markSteerSubmitted(
   return {
     ...next,
     queuedSteers: Math.min(32, state.queuedSteers + 1),
-    activity: "Course correction queued for Amplifier",
+    activity: state.agentName ? `Queued. ${state.agentName} will read it after this turn` : "Course correction queued for Amplifier",
   };
 }
 
@@ -1124,7 +1136,7 @@ function reduceEvent(state: SessionViewState, event: UIEvent, replay: boolean): 
       next = appendBlock(next, {
         kind: "notice",
         level: "success",
-        text: `Approval recorded: ${stringValue(event.choice, "Allow once")}${stringValue(event.prompt) ? `\n${stringValue(event.prompt)}` : ""}`,
+        text: `Approval recorded: ${stringValue(event.choice, "Allow once")}${stringValue(event.prompt) ? ` · ${stringValue(event.prompt)}` : ""}`,
       });
       return {
         ...next,
@@ -1259,11 +1271,11 @@ function reduceTurnLoopEvent(state: SessionViewState, event: UIEvent): SessionVi
       loop = {
         ...emptyTurnLoop(),
         phase: "prompt",
-        detail: "Prompt accepted by Amplifier",
+        detail: `Prompt accepted by ${agentLabel(state)}`,
         startedAtMs: eventTimeMs(event),
         appliedEvents: { [key]: true },
       };
-      loop = appendTurnLoopTransition(loop, event, "prompt", "Prompt accepted", "Turn entered Amplifier", "completed");
+      loop = appendTurnLoopTransition(loop, event, "prompt", "Prompt accepted", `Turn entered ${agentLabel(state)}`, "completed");
       break;
     }
     case "execution_start": {
@@ -1398,7 +1410,7 @@ function reduceTurnLoopEvent(state: SessionViewState, event: UIEvent): SessionVi
         event,
         phase,
         failed ? `${displayToolName(active.name)} failed` : "Result returned",
-        failed ? "Amplifier can recover on the next model pass" : `${displayToolName(active.name)} completed`,
+        failed ? `${agentLabel(state)} can recover on the next model pass` : `${displayToolName(active.name)} completed`,
         failed ? "failed" : "completed",
       );
       break;
@@ -1410,7 +1422,7 @@ function reduceTurnLoopEvent(state: SessionViewState, event: UIEvent): SessionVi
         detail: "Final model output recorded",
         awaitingModelPass: false,
       };
-      loop = appendTurnLoopTransition(loop, event, "response", "Final response", "Amplifier closed the execution loop");
+      loop = appendTurnLoopTransition(loop, event, "response", "Final response", `${agentLabel(state)} closed the execution loop`);
       break;
     case "orchestrator_complete": {
       const status = stringValue(event.status, "success");
@@ -2043,8 +2055,9 @@ function reduceSessionStatus(state: SessionViewState, record: ProtocolRecord): S
   const pendingApproval = stringValue(approval.ticket_id)
       ? {
         ticketId: stringValue(approval.ticket_id),
-        prompt: stringValue(approval.prompt, "Amplifier needs approval"),
+        prompt: stringValue(approval.prompt, `${agentLabel(state)} needs approval`),
         options: stringList(approval.options),
+        canRefuse: approval.can_refuse === true || undefined,
         sessionId: stringValue(approval.session_id) || undefined,
         parentId: stringValue(approval.parent_id) || undefined,
         toolCallId: stringValue(approval.tool_call_id) || undefined,

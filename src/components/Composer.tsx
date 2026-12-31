@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { ArrowUp, Paperclip, Sparkles } from "lucide-solid";
 import { appendAttachmentFiles, appendComposerAttachments, hasAttachmentFiles, isSupportedBrowserFile } from "../attachments";
 import { machinePresence } from "../machinePresence";
+import { agentLabel } from "../externalAgents";
 import type { ComposerAttachment, SessionViewState } from "../protocol";
 import type { AudioRecording } from "../transcription";
 import { AttachmentStrip } from "./AttachmentStrip";
@@ -129,7 +130,7 @@ export function Composer(props: Props) {
           <span><strong>{presence().label}</strong><small>{presence().detail}</small></span>
         </div>
         <div class="composer-intent">
-          <button
+          <Show when={!props.state.agentId}><button
             type="button"
             class="composer-autopilot"
             classList={{ active: props.autopilotActive }}
@@ -142,7 +143,7 @@ export function Composer(props: Props) {
                 : "Let Amplifier evaluate and continue the latest goal until it is achieved or stopped"}
           ><i aria-hidden="true" />{props.state.autopilotPending
               ? (props.autopilotActive ? "STOPPING…" : "STARTING…")
-              : props.autopilotActive ? "AUTOPILOT ON" : "AUTOPILOT"}</button>
+              : props.autopilotActive ? "AUTOPILOT ON" : "AUTOPILOT"}</button></Show>
           {props.state.busy && props.state.queuedSteers > 0 && <small>{props.state.queuedSteers}/32 queued</small>}
         </div>
       </div>
@@ -170,15 +171,15 @@ export function Composer(props: Props) {
           : props.state.restoreProgress && props.state.phase !== "ready"
           ? "Restoring this conversation…"
           : props.state.busy
-            ? "Course-correct the current run…"
-            : "Tell Amplifier Agent what to build, investigate, or organize…"}
+            ? props.state.agentName ? `Queue a message for ${props.state.agentName} to read next…` : "Course-correct the current run…"
+            : `Tell ${props.state.agentName || "Amplifier Agent"} what to build, investigate, or organize…`}
         aria-label={reconnecting()
           ? "Reconnecting to Amplifier runtime"
           : props.state.restoreProgress && props.state.phase !== "ready"
           ? "Restoring Amplifier conversation"
           : props.state.busy
-            ? "Steer current turn"
-            : "Message Amplifier"}
+            ? props.state.agentName ? `Queue a message for ${props.state.agentName}` : "Steer current turn"
+            : `Message ${agentLabel(props.state)}`}
         onInput={(event) => props.onDraft(event.currentTarget.value)}
         onPaste={(event) => {
           const files = Array.from(event.clipboardData?.files || []).filter(isSupportedBrowserFile);
@@ -226,10 +227,10 @@ export function Composer(props: Props) {
             onTranscribe={props.onTranscribe}
             onActiveChange={setVoiceActive}
           />
-          <span><kbd>↵</kbd> {props.state.busy ? "steer" : "send"} · <kbd>⇧↵</kbd> newline</span>
+          <span><kbd>↵</kbd> {!props.state.busy ? "send" : props.state.agentId ? "queue" : "steer"} · <kbd>⇧↵</kbd> newline</span>
         </div>
         <button disabled={(!props.state.composerDraft.trim() && !props.state.composerAttachments.length) || sending() || props.state.phase !== "ready" || reconnecting()} onClick={() => void send()}>
-          <span class="send-label">{props.state.busy ? "Steer" : "Send"}</span><span aria-hidden="true"><ArrowUp /></span>
+          <span class="send-label">{!props.state.busy ? "Send" : props.state.agentId ? "Queue" : "Steer"}</span><span aria-hidden="true"><ArrowUp /></span>
         </button>
       </div>
     </div>

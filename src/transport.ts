@@ -1,3 +1,4 @@
+import type { ExternalAgent } from "./externalAgents";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -683,6 +684,15 @@ function sessionBridge(options: Pick<NewSessionInput, "hostId" | "hostUrl">): st
   return options.hostId === "local" ? undefined : bridgeBaseUrl(options.hostUrl);
 }
 
+/** External agents run on this computer, so only the desktop app can list them. */
+export async function listAgents(): Promise<ExternalAgent[]> {
+  return isDesktopRuntime() ? invoke<ExternalAgent[]>("list_agents") : [];
+}
+
+export async function installAgent(id: string): Promise<ExternalAgent[]> {
+  return invoke<ExternalAgent[]>("install_agent", { id });
+}
+
 export async function sendOp(guiId: string, op: Record<string, unknown>): Promise<void> {
   const connection = bridgeConnections.get(guiId);
   if (connection) {
@@ -1336,11 +1346,14 @@ function wireOptions(options: StartSessionOptions): Record<string, unknown> {
   return {
     guiId: options.guiId,
     projectDir: options.projectDir,
-    bundle: clean(options.bundle),
-    model: clean(options.model),
-    provider: clean(options.provider),
-    mode: clean(options.mode),
-    resumeId: clean(options.resumeId),
+    // An external agent has its own models and modes; Amplifier's do not apply to it.
+    ...(options.agentId ? { agent: options.agentId } : {
+      bundle: clean(options.bundle),
+      model: clean(options.model),
+      provider: clean(options.provider),
+      mode: clean(options.mode),
+      resumeId: clean(options.resumeId),
+    }),
   };
 }
 

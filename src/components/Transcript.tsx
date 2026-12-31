@@ -196,7 +196,7 @@ export function Transcript(props: Props) {
         class="transcript"
         ref={scroller}
         tabIndex={0}
-        aria-label="Amplifier Agent transcript"
+        aria-label={`${props.state.agentName || "Amplifier Agent"} transcript`}
         onWheel={(event) => {
           if (event.deltaY < 0) detachFromLatest();
         }}
@@ -214,10 +214,12 @@ export function Transcript(props: Props) {
           <div class="boot-card" role="status" aria-live="polite">
             <div class="boot-orbit"><span /></div>
             <div>
-              <div class="eyebrow">{props.state.restoreProgress ? "SESSION RESTORE" : "RUNTIME BOOT"}</div>
+              <div class="eyebrow">{props.state.restoreProgress ? "SESSION RESTORE" : props.state.agentName ? "STARTING" : "RUNTIME BOOT"}</div>
               <h2>{props.state.bootLabel}</h2>
               <p>{props.state.restoreProgress
                 ? "Loading durable history and the authoritative model, context, and spend state. The composer unlocks when the session is ready."
+                : props.state.agentName
+                ? `Connecting to ${props.state.agentName} on this computer. This usually takes a few seconds.`
                 : "Preparing the Python runtime out of process. This can take a few minutes for a cold bundle."}</p>
             </div>
           </div>
@@ -245,6 +247,7 @@ export function Transcript(props: Props) {
 
         <For each={[...blocksById().keys()]}>{(id) => <BlockView
           block={blocksById().get(id)!}
+          agentName={props.state.agentName}
           projectDir={props.state.projectDir}
           hostUrl={props.state.hostUrl}
           hostId={props.state.hostId}
@@ -273,7 +276,7 @@ export function Transcript(props: Props) {
               </div>
             </Show>
             <Show when={activeLanes().length === 0}>
-              <div class="working-agents">Amplifier Agent active · delegate workspaces will appear in the left panel if this turn creates them</div>
+              <div class="working-agents">{props.state.agentName ? `${props.state.agentName} is working in ${props.state.projectDir}` : "Amplifier Agent active · delegate workspaces will appear in the left panel if this turn creates them"}</div>
             </Show>
             <Show when={activeOperations().length > 0}>
               <div class="working-tree">
@@ -394,6 +397,13 @@ export function scrollTranscriptToLatest(
 }
 
 export function runtimeFailureCopy(state: SessionViewState): { kicker: string; title: string; detail: string } {
+  if (state.agentName) {
+    return {
+      kicker: "SESSION STOPPED",
+      title: state.error || `${state.agentName} stopped unexpectedly`,
+      detail: `Start again to open a new ${state.agentName} session in the same folder. Files it already changed are still there.`,
+    };
+  }
   const technical = state.logs.join("\n");
   if (/choice .+ is not one of/i.test(technical)) {
     return {
@@ -452,6 +462,7 @@ function formatDuration(milliseconds: number): string {
 
 function BlockView(props: {
   block: TranscriptBlock;
+  agentName?: string;
   projectDir: string;
   hostUrl?: string;
   hostId?: string;
@@ -494,7 +505,7 @@ function BlockView(props: {
             </Show>
           </Show>
           <Show when={block().kind === "answer"}>
-            <div class="block-label">AMPLIFIER AGENT{(block() as Extract<TranscriptBlock, { kind: "answer" }>).incomplete ? " · PARTIAL" : (block() as Extract<TranscriptBlock, { kind: "answer" }>).final ? " · FINAL" : ""}</div>
+            <div class="block-label">{(props.agentName || "Amplifier Agent").toUpperCase()}{(block() as Extract<TranscriptBlock, { kind: "answer" }>).incomplete ? " · PARTIAL" : (block() as Extract<TranscriptBlock, { kind: "answer" }>).final ? " · FINAL" : ""}</div>
             <Markdown
               class="answer-text"
               text={(block() as Extract<TranscriptBlock, { kind: "answer" }>).text}

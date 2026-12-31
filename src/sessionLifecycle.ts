@@ -53,7 +53,9 @@ export function stopRuntimeActivity(session: SessionViewState): {
   if (session.busy) {
     return {
       label: "Active turn in progress",
-      detail: "Stopping now interrupts the coordinator and any running child agents.",
+      detail: session.agentName
+        ? `Stopping now ends ${session.agentName} and anything it is running.`
+        : "Stopping now interrupts the coordinator and any running child agents.",
       tone: "active",
     };
   }
@@ -66,7 +68,9 @@ export function stopRuntimeActivity(session: SessionViewState): {
   }
   return {
     label: "Runtime is idle",
-    detail: "No turn is active. Durable conversation history remains available after the runtime stops.",
+    detail: session.agentName
+      ? "No turn is active. Studio does not save this conversation, so it closes for good."
+      : "No turn is active. Durable conversation history remains available after the runtime stops.",
     tone: "idle",
   };
 }

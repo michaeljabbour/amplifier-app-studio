@@ -50,6 +50,7 @@
 .settings-callout { max-width: 690px; margin-top: 22px; border: 1px solid var(--line); border-left: 2px solid var(--blue); padding: 13px 15px; background: color-mix(in srgb, var(--blue) 4%, transparent); }
 .settings-callout strong { font-family: var(--font-display, inherit); font-size: 16px; font-weight: 600; }
 .settings-callout p { margin: 5px 0 0; color: var(--muted); font-size: 9px; line-height: 1.55; }
+.settings-callout + .settings-form-actions { margin-top: 16px; }
 .settings-callout.warning { border-left-color: var(--amber); }
 .settings-field-stack { display: grid; gap: 20px; max-width: 690px; margin-top: 26px; }
 .settings-form-field { display: grid; gap: 7px; }
@@ -66,6 +67,15 @@
 .compute-pool-heading span { color: var(--blue); font-size: 7px; font-weight: 700; letter-spacing: .13em; }
 .compute-pool-heading strong { margin-top: 4px; font-family: var(--font-display, inherit); font-size: 18px; font-weight: 600; }
 .compute-pool-heading small { max-width: 260px; color: var(--dim); font-size: 8px; line-height: 1.45; text-align: right; }
+.agent-list { max-width: 690px; margin: 18px 0; border: 1px solid var(--line); }
+.agent-list article { display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--line); padding: 14px; }
+.agent-list article:last-child { border-bottom: 0; }
+.agent-list article > div { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.agent-list strong { font-size: 13px; }
+.agent-list small { color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.agent-list article > span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.agent-list article > span.ready { color: var(--green); }
+.agent-list .secondary-button { flex: 0 0 auto; }
 .compute-host-list { margin-top: 12px; border: 1px solid var(--line); }
 .compute-host-list article { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding: 11px 12px; background: var(--panel-2); }
 .compute-host-list article:last-child { border-bottom: 0; }

@@ -244,6 +244,7 @@
 :root .app-shell .effort-popover { width: 180px; }
 :root .app-shell .model-popover p { margin: 5px 0 10px; font-size: 11px; color: var(--muted); }
 :root .app-shell .model-popover button, :root .app-shell .effort-popover button { width: 100%; display: block; padding: 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+:root .app-shell .model-popover input { width: 100%; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: transparent; color: var(--text); font: inherit; }
 :root .app-shell .model-popover button:hover, :root .app-shell .effort-popover button:hover, :root .app-shell .effort-popover button[aria-pressed="true"] { background: var(--panel-2); }
 :root .app-shell .model-popover small { display: block; color: var(--muted); }
 :root .app-shell .model-popover, :root .app-shell .effort-popover { white-space: normal; }
@@ -361,3 +362,10 @@
 .history-parent-unavailable { margin: 0 16px 12px; font-size: 12px; opacity: .7; }
 .history-directory > summary small { flex-shrink: 0; }
 
+
+/* Home menus follow the theme like every other popover. */
+:root .app-shell .home-location-menu { width: min(320px, 85vw); max-height: min(420px, 60vh); overflow-y: auto; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 8px 30px #0002; color: var(--text); font: 12px/1.45 var(--workbench-ui); }
+:root .app-shell .home-location-menu > button { color: var(--text); font: inherit; }
+:root .app-shell .home-location-menu > button:hover, :root .app-shell .home-location-menu > button:focus-visible { background: var(--panel-2); }
+:root .app-shell .home-location-menu > button strong { color: var(--text); font-size: 13px; }
+:root .app-shell .home-location-menu > button small { color: var(--muted); font-size: 11px; }

@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { agentLabel } from "../externalAgents";
 import type { DecisionState, SessionViewState } from "../protocol";
 
 const GOAL_DECISION_SECONDS = 60;
@@ -61,7 +62,7 @@ export function AttentionBar(props: Props) {
   // every label, choice and submission below now comes from the same lane.
   const decision = () => approval() ? undefined : props.state.pendingDecision;
   const choices = () => approval()?.options || decision()?.choices || [];
-  const prompt = () => approval()?.prompt || decision()?.question || "Amplifier needs your input";
+  const prompt = () => approval()?.prompt || decision()?.question || `${agentLabel(props.state)} needs your input`;
   const submissionError = () => approval()?.submissionError || decision()?.submissionError;
   const goalActive = () => props.state.autopilot
     || props.state.goal?.state === "armed"
@@ -125,7 +126,7 @@ export function AttentionBar(props: Props) {
   });
 
   const countdownLabel = () => {
-    if (reconnecting()) return "Reconnect to compute before answering; Amplifier’s request remains pending";
+    if (reconnecting()) return "Reconnect to compute before answering; the request remains pending";
     const seconds = remainingSeconds();
     if (seconds === undefined) return undefined;
     if (approval()) return `${formatDuration(seconds)} until Amplifier applies ${approval()?.defaultChoice || "its safe default"}`;
@@ -145,13 +146,13 @@ export function AttentionBar(props: Props) {
   };
 
   return (
-    <div class="attention-bar" role="alertdialog" aria-live="assertive" aria-label="Amplifier requires a decision">
+    <div class="attention-bar" role="alertdialog" aria-live="assertive" aria-label={`${agentLabel(props.state)} requires a decision`}>
       <div class="attention-icon">!</div>
       <div class="attention-copy">
         <div class="eyebrow">{approval() ? "APPROVAL REQUIRED" : "DECISION REQUIRED"}</div>
         <strong>{prompt()}</strong>
         <Show when={decision()?.reason}><p>{decision()?.reason}</p></Show>
-        <Show when={submissionError()}>{(error) => <p class="attention-error">Amplifier did not accept that response: {error()}</p>}</Show>
+        <Show when={submissionError()}>{(error) => <p class="attention-error">{agentLabel(props.state)} did not accept that response: {error()}</p>}</Show>
         <Show when={countdownLabel()}>{(label) => <p class="attention-countdown">{label()}</p>}</Show>
       </div>
       <div class="attention-actions">
@@ -168,7 +169,7 @@ export function AttentionBar(props: Props) {
                 aria-pressed={decision()?.multiple ? selectedChoices().includes(row.choice) : undefined}
                 onClick={() => toggleChoice(row.choice)}
               >
-                {submitting() === row.choice ? (waiting() ? "Waiting for Amplifier…" : "Sending…") : row.choice}
+                {submitting() === row.choice ? (waiting() ? `Waiting for ${agentLabel(props.state)}…` : "Sending…") : row.choice}
               </button>
               <Show when={row.description}>
                 {(description) => <small>{description()}</small>}
@@ -205,7 +206,7 @@ export function AttentionBar(props: Props) {
             <button type="submit" disabled={Boolean(submitting()) || reconnecting() || !customAnswer().trim()}>Answer</button>
           </form>
         </Show>
-        <Show when={approval() && !choices().some((choice) => /deny/i.test(choice))}>
+        <Show when={approval() && !approval()?.canRefuse && !choices().some((choice) => /deny/i.test(choice))}>
           <button class="danger" disabled={Boolean(submitting()) || reconnecting()} onClick={() => void choose("Deny")}>{submitting() === "Deny" ? "Sending…" : "Deny"}</button>
         </Show>
       </div>

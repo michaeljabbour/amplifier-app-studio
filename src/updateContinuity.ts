@@ -27,6 +27,8 @@ export function saveUpdateRestorePlan(
   now = Date.now(),
 ): boolean {
   const restorable = sessions.flatMap((session): UpdateRestoreEntry[] => {
+    // Studio cannot reopen an external agent's conversation, so do not promise to.
+    if (session.agentId) return [];
     if (session.phase !== "ready" || !session.runtimeSessionId || !session.projectDir) return [];
     const visibleHistoryMessages = session.blocks.filter(
       (block) => block.kind === "user" || block.kind === "answer",

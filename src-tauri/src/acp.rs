@@ -8,7 +8,7 @@
 use serde_json::{json, Map, Value};
 use std::{
     collections::{HashMap, VecDeque},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 const PROTOCOL_VERSION: u64 = 1;
@@ -733,7 +733,7 @@ impl AcpSession {
     }
 
     fn announce_tool(&mut self, out: &mut Output, id: &str) {
-        if self.tools.get(id).map_or(true, |tool| tool.announced) {
+        if self.tools.get(id).is_none_or(|tool| tool.announced) {
             return;
         }
         self.close_stream(out);
@@ -829,7 +829,7 @@ impl AcpSession {
             self.tool_changed(out, call);
             self.announce_tool(out, &tool_call_id);
             if let Some(tool) = self.tools.get(&tool_call_id) {
-                prompt = permission_prompt(tool);
+                prompt = permission_prompt(tool, &self.project_dir);
             }
         }
         if prompt.is_empty() {
@@ -862,6 +862,7 @@ impl AcpSession {
             json!({
                 "ticket_id": permission.ticket, "prompt": permission.prompt,
                 "options": permission.options.iter().map(|(label, _, _)| label).collect::<Vec<_>>(),
+                "can_refuse": permission.options.iter().any(|(_, _, rejects)| *rejects),
                 "session_id": self.session_id, "tool_call_id": permission.tool_call_id,
             })
         })
@@ -1287,14 +1288,25 @@ fn truncate(value: String) -> String {
     }
 }
 
-fn permission_prompt(tool: &Tool) -> String {
+fn permission_prompt(tool: &Tool, project_dir: &Path) -> String {
     let input = tool_input(tool);
     let value = |keys: &[&str]| {
         keys.iter()
             .find_map(|key| input.get(*key).and_then(Value::as_str))
             .map(str::to_owned)
     };
-    let path = value(&["file_path", "path", "filePath"]);
+    // Paths outside the project stay absolute, which is exactly when the user should notice them.
+    let path = value(&["file_path", "path", "filePath"]).map(|path| {
+        Path::new(&path)
+            .strip_prefix(project_dir)
+            .ok()
+            .filter(|inside| {
+                inside
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+            })
+            .map_or_else(|| path.clone(), |inside| inside.display().to_string())
+    });
     let title = tool_text(tool, "title");
     match (tool_text(tool, "kind"), path) {
         ("execute", _) => format!(

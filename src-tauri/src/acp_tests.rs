@@ -200,8 +200,9 @@ fn permissions_are_asked_one_at_a_time_and_answered_by_label() {
     assert_eq!(first.records[1]["ticket_id"], "acp-1");
     assert_eq!(
         first.records[1]["prompt"],
-        "Gemini wants to change /work/reply.txt"
+        "Gemini wants to change reply.txt"
     );
+    assert_eq!(first.records[1]["can_refuse"], true);
     let second = session.on_message(&permission(json!("later"), "w2"));
     assert_eq!(kinds(&second), ["tool_pre"]);
 
@@ -225,6 +226,21 @@ fn permissions_are_asked_one_at_a_time_and_answered_by_label() {
     assert_eq!(denied.writes[0]["id"], "later");
     assert_eq!(denied.writes[0]["result"]["outcome"]["optionId"], "cancel");
     assert_eq!(kinds(&denied), ["approval_denied"]);
+}
+
+#[test]
+fn a_change_outside_the_project_shows_its_full_path() {
+    let mut session = gemini();
+    submit(&mut session, "Write");
+    for (id, path) in [(1, "/etc/hosts"), (2, "/work/../etc/hosts")] {
+        let mut request = permission(json!(id), &format!("w{id}"));
+        request["params"]["toolCall"]["locations"] = json!([{ "path": path }]);
+        session.on_message(&request);
+        let asked = session.pending_approval().unwrap();
+        assert_eq!(asked["prompt"], format!("Gemini wants to change {path}"));
+        session
+            .on_op(&json!({ "op": "approve", "ticket_id": asked["ticket_id"], "choice": "Deny" }));
+    }
 }
 
 #[test]

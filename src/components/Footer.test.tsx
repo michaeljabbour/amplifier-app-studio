@@ -37,3 +37,29 @@ it("offers live model changes and reflects only runtime confirmation", () => {
   expect(root.textContent).toContain("Unavailable");
   dispose(); root.remove();
 });
+
+it("lists the agent's own models, caps a long list and hides Amplifier-only controls", () => {
+  const root = document.createElement("div"); document.body.append(root);
+  const noop = () => undefined; const select = vi.fn(); const selectAmplifier = vi.fn();
+  const models = Array.from({ length: 60 }, (_, index) => ({ id: `m${index}`, name: `Model ${index}` }));
+  const state: SessionViewState = {
+    ...createSessionState("agent", { projectDir: "/tmp", agentId: "opencode", agentName: "OpenCode" }),
+    agentModels: { current: "m0", models },
+    runtimeCapabilities: { protocolVersion: 1, features: [], operations: { "model.set": "write" } },
+  };
+  const provider = { name: "sample", module: "sample", model: "amplifier-model", active: true, toolCompatible: true };
+  const dispose = render(() => <Footer state={state} providers={[provider]} onSelectModel={selectAmplifier} onSelectAgentModel={select} onCycleEffort={noop} onSetEffort={noop} onContext={noop} onBuild={noop} onOutputs={noop} onToggleWorkspace={noop} />, root);
+  root.querySelector<HTMLButtonElement>('[aria-label="Choose model"]')!.click();
+  const options = () => [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+  expect(options()).toHaveLength(50);
+  expect(root.textContent).toContain("10 more");
+  expect(root.textContent).not.toContain("amplifier-model");
+  expect(root.querySelector(".mode-control, .effort-control")).toBeNull();
+  const search = root.querySelector<HTMLInputElement>('[aria-label="Search models"]')!;
+  search.value = "model 59"; search.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  expect(options()).toHaveLength(1);
+  options()[0]!.click();
+  expect(select).toHaveBeenCalledWith("m59");
+  expect(selectAmplifier).not.toHaveBeenCalled();
+  dispose(); root.remove();
+});

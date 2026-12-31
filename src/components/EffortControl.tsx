@@ -1,5 +1,6 @@
 import { popoverDismiss } from "./popoverDismiss";
 import { createEffect, createSignal, For, Show } from "solid-js";
+import { agentLabel } from "../externalAgents";
 import { DEFAULT_EFFORT_LEVELS, type SessionViewState } from "../protocol";
 
 export function EffortControl(props: {
@@ -15,10 +16,10 @@ export function EffortControl(props: {
   const levels = () => props.state.effortLevels.length ? props.state.effortLevels : [...DEFAULT_EFFORT_LEVELS];
   const current = () => props.state.effort || "runtime default";
   const controlLabel = () => props.state.effortPending
-    ? `Amplifier effort is ${current()}; waiting for runtime confirmation of ${props.state.effortPending}`
+    ? `${agentLabel(props.state)} effort is ${current()}; waiting for runtime confirmation of ${props.state.effortPending}`
     : props.state.effortConfirmedAtMs
-      ? `Amplifier runtime confirmed effort ${current()}`
-      : `Amplifier effort is ${current()}`;
+      ? `${props.state.agentName || "Amplifier runtime"} confirmed effort ${current()}`
+      : `${agentLabel(props.state)} effort is ${current()}`;
 
   return (
     <div ref={popoverRoot} class="effort-control" onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); event.currentTarget.querySelector("button")?.focus(); } }} onFocusOut={dismiss}>
@@ -40,7 +41,7 @@ export function EffortControl(props: {
         </Show>
       </button>
       <Show when={open()}>
-        <div class="effort-popover" role="dialog" aria-label="Choose Amplifier effort">
+        <div class="effort-popover" role="dialog" aria-label={`Choose ${agentLabel(props.state)} effort`}>
           <strong>Reasoning effort</strong>
           <For each={levels()}>{(level) => <button type="button" aria-pressed={props.state.effort === level} disabled={Boolean(props.state.effortPending)} onClick={() => { props.onSet(level); setOpen(false); }}>{level}<Show when={props.state.effort === level}> ✓</Show></button>}</For>
         </div>

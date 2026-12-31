@@ -49,7 +49,7 @@ export function SessionLifecycleDialog(props: Props) {
         <header>
           <div>
             <span class="eyebrow">SESSION LIFECYCLE</span>
-            <h2 id="session-lifecycle-title">Stop Amplifier runtime?</h2>
+            <h2 id="session-lifecycle-title">{props.session.agentName ? `Stop ${props.session.agentName}?` : "Stop Amplifier runtime?"}</h2>
           </div>
           <button type="button" class="icon-button" aria-label="Keep session open" disabled={props.stopping} onClick={cancel}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg>

@@ -40,15 +40,17 @@ export function SessionToolbar(props: {
 }
 
 export function runtimeProofLabel(state: SessionViewState): string {
-  if (state.phase === "ready") return "Amplifier runtime connected";
-  if (state.phase === "starting" || state.phase === "degraded") return "Amplifier runtime connecting";
-  if (state.phase === "closing") return "Amplifier runtime stopping";
-  if (state.phase === "error") return "Amplifier runtime error";
-  return "Amplifier runtime stopped";
+  const name = state.agentName || "Amplifier runtime";
+  if (state.phase === "ready") return `${name} connected`;
+  if (state.phase === "starting" || state.phase === "degraded") return `${name} connecting`;
+  if (state.phase === "closing") return `${name} stopping`;
+  if (state.phase === "error") return `${name} error`;
+  return `${name} stopped`;
 }
 
 export function coordinatorExecutionLabel(state: SessionViewState): string {
   if (state.phase !== "ready") return state.phase;
+  if (state.agentName) return state.busy ? "Working" : "Idle";
   return state.busy ? "Coordinator running" : "Coordinator idle";
 }
 

@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { agentSessionInput, AMPLIFIER, type ExternalAgent } from "../externalAgents";
 import type { CapabilityCatalog, NewSessionInput } from "../protocol";
 import { githubCloneDestination, parseGithubRepositoryUrl, projectDirForSource } from "../githubRepository";
 import { directoryBreadcrumbs, isPathInsideRoot } from "../projectFolders";
@@ -11,6 +12,8 @@ interface Props {
   catalog: CapabilityCatalog;
   catalogError?: string;
   hosts: RuntimeHost[];
+  /** Agents ready to use on this computer. */
+  agents: ExternalAgent[];
   nativeProjectPicker: boolean;
   onCancel: () => void;
   onPickProjectDir: (defaultPath?: string) => Promise<string | undefined>;
@@ -43,11 +46,15 @@ export function NewSessionDialog(props: Props) {
   const [repositoryUrl, setRepositoryUrl] = createSignal("");
   const [cloneResult, setCloneResult] = createSignal<CloneRepositoryResult>();
   const [cloning, setCloning] = createSignal(false);
+  const [agentId, setAgentId] = createSignal(props.initial.agentId || "");
   const overrideMismatch = createMemo(() => Boolean(model().trim()) !== Boolean(provider().trim()));
   const selectedProvider = createMemo(() => props.catalog.providers.find((item) => item.name === provider().trim()));
   const unsafeProvider = createMemo(() => selectedProvider()?.toolCompatible === false ? selectedProvider() : undefined);
   const unsafeOverride = createMemo(() => toolContractFailure(model(), provider()));
   const selectedHost = createMemo(() => props.hosts.find((host) => host.id === hostId()) || props.hosts[0]);
+  // Capabilities and saved sessions belong to Amplifier, and other agents run only on this computer.
+  const agentChoices = createMemo(() => props.initial.resumeId || props.initial.capabilityId || selectedHost()?.url ? [] : props.agents);
+  const agent = createMemo(() => agentChoices().find((item) => item.id === agentId()));
   const nativeProjectPicker = createMemo(() => props.nativeProjectPicker && !selectedHost()?.url);
   const cloneAvailable = createMemo(() => {
     const host = selectedHost();
@@ -88,11 +95,11 @@ export function NewSessionDialog(props: Props) {
       setError("Choose the project directory this session may work in.");
       return;
     }
-    if (overrideMismatch()) {
+    if (!agent() && overrideMismatch()) {
       setError("Model and provider overrides must be supplied together.");
       return;
     }
-    if (unsafeProvider() || unsafeOverride()) {
+    if (!agent() && (unsafeProvider() || unsafeOverride())) {
       setError(unsafeProvider()?.warning || unsafeOverride() || "This provider does not pass Amplifier's tool-call contract.");
       return;
     }
@@ -114,6 +121,7 @@ export function NewSessionDialog(props: Props) {
         expectedHistoryEvents: props.initial.expectedHistoryEvents,
         capabilityId: props.initial.capabilityId,
         capabilityName: props.initial.capabilityName,
+        ...agentSessionInput(agent()),
       }, firstRequest().trim() || undefined);
     } catch (caught) {
       setError(String(caught));
@@ -303,6 +311,19 @@ export function NewSessionDialog(props: Props) {
           <small>Every tab is pinned to one host. Switching tabs does not move or stop its runtime.</small>
         </label>
 
+        <Show when={agentChoices().length}>
+          <label class="field full-field" inert={Boolean(remoteDirectories())} aria-hidden={Boolean(remoteDirectories())}>
+            <span>Agent</span>
+            <select value={agent()?.id || ""} disabled={cloning()} onChange={(event) => setAgentId(event.currentTarget.value)}>
+              <option value="">{AMPLIFIER}</option>
+              <For each={agentChoices()}>{(item) => <option value={item.id}>{item.name}</option>}</For>
+            </select>
+            <small>{agent()
+              ? `${agent()!.name} uses its own account and permission rules, so it may change files without asking. Studio does not save this conversation.`
+              : "Amplifier uses the bundle, mode and model below."}</small>
+          </label>
+        </Show>
+
         <Show when={cloneAvailable()}>
           <fieldset class="project-source full-field" inert={Boolean(remoteDirectories()) || cloning()} aria-hidden={Boolean(remoteDirectories())}>
             <legend>Project source</legend>
@@ -406,7 +427,7 @@ export function NewSessionDialog(props: Props) {
             </div>
           </Show>
           <small>{nativeProjectPicker()
-            ? "Studio uses the system folder picker. The Amplifier runtime starts in the selected folder."
+            ? "Studio uses the system folder picker. The session starts in the selected folder."
             : selectedHost()?.url
               ? "Choose an existing project, or create a new project folder on this host."
               : "Enter the project folder this session may use."}</small>
@@ -517,7 +538,7 @@ export function NewSessionDialog(props: Props) {
           </section>
         )}</Show>
 
-        <details
+        <Show when={!agent()}><details
           class="advanced-composition"
           open={!props.initial.capabilityName && !props.initial.resumeId}
           inert={Boolean(remoteDirectories())}
@@ -567,7 +588,7 @@ export function NewSessionDialog(props: Props) {
           </div>
           <Show when={unsafeProvider()} keyed>{(option) => <div class="form-error provider-contract-warning"><strong>{option.name} cannot run this machine safely.</strong> {option.warning}</div>}</Show>
           <Show when={!unsafeProvider() && unsafeOverride()} keyed>{(warning) => <div class="form-error provider-contract-warning"><strong>This model cannot run Amplifier tools safely.</strong> {warning}</div>}</Show>
-        </details>
+        </details></Show>
 
         <Show when={props.initialPrompt}>
           <label class="field smart-tool-request">
@@ -582,9 +603,9 @@ export function NewSessionDialog(props: Props) {
             ? "Cloning the repository on the selected compute…"
             : cloneResult()
               ? `${cloneResult()?.repository} is ready. Review setup, then start.`
-              : "One isolated Amplifier runtime will be created for this tab."}</div>
+              : agent() ? `${agent()!.name} will run in this tab, in the folder above.` : "One isolated Amplifier runtime will be created for this tab."}</div>
           <button type="button" class="secondary-button" disabled={cloning()} onClick={props.onCancel}>Cancel</button>
-          <button type="submit" class="primary-button" disabled={starting() || cloning() || (projectSource() === "github" && !cloneResult()) || overrideMismatch() || Boolean(unsafeProvider()) || Boolean(unsafeOverride())}>
+          <button type="submit" class="primary-button" disabled={starting() || cloning() || (projectSource() === "github" && !cloneResult()) || (!agent() && (overrideMismatch() || Boolean(unsafeProvider()) || Boolean(unsafeOverride())))}>
             {starting() ? "Starting…" : props.initial.resumeId ? "Resume" : "Start session"}
           </button>
         </div>

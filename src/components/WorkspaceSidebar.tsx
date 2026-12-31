@@ -65,14 +65,14 @@ export function WorkspaceSidebar(props: Props) {
                 : props.state.restoreProgress && props.state.phase === "starting"
                 ? "Restoring agent history"
                 : props.state.busy
-                  ? "Coordinator is working"
+                  ? props.state.agentName ? `${props.state.agentName} is working` : "Coordinator is working"
                   : "No child agents this turn"}</strong>
               <p>{props.state.phase === "degraded"
                 ? "Retry the restore or open the partial session. Missing completions will be marked as detached."
                 : props.state.restoreProgress && props.state.phase === "starting"
                 ? "Historical and active child workspaces will appear after the session status is reconciled."
                 : props.state.busy
-                  ? "If this session creates specialists, each child workspace will appear here live."
+                  ? props.state.agentName ? "Its steps appear in the conversation." : "If this session creates specialists, each child workspace will appear here live."
                   : "Child agents belong to the active session; top tabs are separate parallel runtimes."}</p>
             </div>
           }

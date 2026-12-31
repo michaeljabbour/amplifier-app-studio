@@ -9,6 +9,8 @@ import { computeConnectionPrompt } from "../computeConnection";
 import type { AudioRecording } from "../transcription";
 import { storedSessionResumeBlocker, storedSessionShouldList } from "../sessionAvailability";
 import { projectDisplayName } from "../projectDisplayName";
+import type { ExternalAgent } from "../externalAgents";
+import { AgentMenu } from "./AgentMenu";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { VoiceInputButton } from "./VoiceInputButton";
 
@@ -29,6 +31,12 @@ interface Props {
   providerSetupSupported: boolean;
   onSettings: () => void;
   onCapabilities: () => void;
+  /** Agents ready to use here; empty where only Amplifier can run. */
+  agents: ExternalAgent[];
+  agentId?: string;
+  agentsAvailable: boolean;
+  onAgent: (id: string) => void;
+  onManageAgents: () => void;
   computeHost?: RuntimeHost;
   computeAccessRequired: boolean;
   onComputeConnection: () => void;
@@ -54,7 +62,9 @@ export function CoordinatorHome(props: Props) {
     .find((session) => !session.parentSessionId && !storedSessionResumeBlocker(session, true)));
   const runtimeAvailable = () => props.runtime?.installed === true && props.runtime?.current === true;
   const providerStatusAvailable = () => props.runtime?.providerStatusAvailable === true;
-  const ready = () => runtimeAvailable() && providerStatusAvailable() && props.runtime?.providerConfigured === true;
+  const agent = () => props.agents.find((item) => item.id === props.agentId);
+  // An external agent does not need Amplifier's runtime or its model provider.
+  const ready = () => Boolean(agent()) || runtimeAvailable() && providerStatusAvailable() && props.runtime?.providerConfigured === true;
   const connectionPrompt = createMemo(() => computeConnectionPrompt(
     props.computeHost,
     props.computeAccessRequired,
@@ -134,7 +144,7 @@ export function CoordinatorHome(props: Props) {
           )}</Show>
         </div>
 
-        <Show when={!props.checking && !runtimeAvailable()}>
+        <Show when={!agent() && !props.checking && !runtimeAvailable()}>
           <div class="runtime-setup-card home-runtime-card" role="status">
             <div><span>{connectionPrompt().kicker}</span><strong>{connectionPrompt().title}</strong></div>
             <p>{connectionPrompt().description}</p>
@@ -147,7 +157,7 @@ export function CoordinatorHome(props: Props) {
           </div>
         </Show>
 
-        <Show when={!props.checking && runtimeAvailable() && !providerStatusAvailable()}>
+        <Show when={!agent() && !props.checking && runtimeAvailable() && !providerStatusAvailable()}>
           <div class="runtime-setup-card home-runtime-card" role="status">
             <div><span>RUNTIME UPDATE</span><strong>Update Amplifier to verify provider readiness</strong></div>
             <p>{props.runtime?.providerMessage || "This Amplifier runtime predates provider readiness checks, so Studio cannot safely accept a prompt yet."}</p>
@@ -158,7 +168,7 @@ export function CoordinatorHome(props: Props) {
           </div>
         </Show>
 
-        <Show when={!props.checking && runtimeAvailable() && providerStatusAvailable() && !props.runtime?.providerConfigured}>
+        <Show when={!agent() && !props.checking && runtimeAvailable() && providerStatusAvailable() && !props.runtime?.providerConfigured}>
           <div class="runtime-setup-card home-runtime-card provider-setup-card" role="status">
             <div><span>PROVIDER SETUP</span><strong>Connect a model provider before starting a run</strong></div>
             <p>{props.runtime?.providerMessage || "Amplifier is installed, but no usable model provider credentials were detected."}</p>
@@ -199,7 +209,7 @@ export function CoordinatorHome(props: Props) {
           }}
         >
           <Show when={draggingAttachments()}><div class="composer-drop-target">Drop files to start with</div></Show>
-          <Show when={starting() || props.checking}><div class="home-composer-label" role="status"><span />{starting() ? "Starting…" : "Checking this computer…"}</div></Show>
+          <Show when={starting() || (props.checking && !agent())}><div class="home-composer-label" role="status"><span />{starting() ? "Starting…" : "Checking this computer…"}</div></Show>
           <Show when={dictating()}>
             <div class="composer-voice-guidance" role="status" aria-live="polite">
               <strong>{voicePhase() === "listening" ? "Voice input is listening" : "Turning speech into text"}</strong>
@@ -213,8 +223,8 @@ export function CoordinatorHome(props: Props) {
             value={text()}
             disabled={!ready() || starting()}
             readOnly={dictating()}
-            placeholder={ready() ? "Tell Amplifier what you want to build, investigate, or organize…" : runtimeAvailable() && !providerStatusAvailable() ? "Update Amplifier to verify provider readiness" : runtimeAvailable() ? "Configure a model provider to start a run" : connectionPrompt().composerPlaceholder}
-            aria-label="Message Amplifier"
+            placeholder={ready() ? `Tell ${agent()?.name || "Amplifier"} what you want to build, investigate, or organize…` : runtimeAvailable() && !providerStatusAvailable() ? "Update Amplifier to verify provider readiness" : runtimeAvailable() ? "Configure a model provider to start a run" : connectionPrompt().composerPlaceholder}
+            aria-label={`Message ${agent()?.name || "Amplifier"}`}
             onInput={(event) => setText(event.currentTarget.value)}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData?.files || []).filter(isSupportedBrowserFile);
@@ -258,6 +268,9 @@ export function CoordinatorHome(props: Props) {
                 onTranscribe={props.onTranscribe}
                 onActiveChange={setVoiceActive}
               />
+              <Show when={props.agentsAvailable}>
+                <AgentMenu agents={props.agents} selectedId={agent()?.id} onSelect={props.onAgent} onManage={props.onManageAgents} />
+              </Show>
               <div class="home-location-control">
                 <button
                   type="button"
@@ -288,7 +301,7 @@ export function CoordinatorHome(props: Props) {
             </div>
             <button type="button" disabled={(!text().trim() && !attachments().length) || !ready() || starting()} onClick={() => void send()}>Send <span aria-hidden="true"><ArrowUp /></span></button>
           </div>
-          <Show when={localError() || (ready() && props.error)}><small class="home-composer-error">{localError() || props.error}</small></Show>
+          <Show when={localError() || (ready() && !agent() && props.error)}><small class="home-composer-error">{localError() || props.error}</small></Show>
         </div>
       </section>
     </main>

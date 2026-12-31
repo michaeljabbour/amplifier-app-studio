@@ -26,6 +26,8 @@ use tokio::{
 };
 
 const STOP_GRACE: Duration = Duration::from_secs(5);
+/// Agents keep no session files for Studio to wait on, so they get less time to leave.
+const AGENT_STOP_GRACE: Duration = Duration::from_secs(2);
 const STOP_TASK_GRACE: Duration = Duration::from_secs(8);
 const EXIT_POLL: Duration = Duration::from_millis(120);
 const SINK_BACKPRESSURE_RETRY: Duration = Duration::from_millis(2);
@@ -100,10 +102,17 @@ struct AgentLink {
     writer: std::sync::Mutex<Option<mpsc::UnboundedSender<Value>>>,
     failure: std::sync::Mutex<Option<String>>,
     stopping: AtomicBool,
+    /// The agent leads a process group with this id, which its own children share.
+    pid: Option<u32>,
 }
 
 impl AgentLink {
-    fn new(name: &'static str, session: AcpSession, stdin: ChildStdin) -> Arc<Self> {
+    fn new(
+        name: &'static str,
+        session: AcpSession,
+        stdin: ChildStdin,
+        pid: Option<u32>,
+    ) -> Arc<Self> {
         let (writer, mut messages) = mpsc::unbounded_channel::<Value>();
         tokio::spawn(async move {
             let mut stdin = stdin;
@@ -122,7 +131,29 @@ impl AgentLink {
             writer: std::sync::Mutex::new(Some(writer)),
             failure: std::sync::Mutex::new(None),
             stopping: AtomicBool::new(false),
+            pid,
         })
+    }
+
+    /// End the agent and everything it started. Several agents are launchers that run the real
+    /// work in a child process, which would otherwise keep going after Stop.
+    async fn end_processes(&self) {
+        let Some(pid) = self.pid else { return };
+        #[cfg(unix)]
+        if let Ok(group) = libc::pid_t::try_from(pid) {
+            // SAFETY: killpg takes no pointers. The group was created for this agent at spawn.
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+        }
+        #[cfg(windows)]
+        {
+            let _ = Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await;
+        }
     }
 
     fn write(&self, messages: Vec<Value>) -> bool {
@@ -344,6 +375,8 @@ impl SessionManager {
             command.envs(agent.env.iter().map(|(name, value)| (name, value)));
             // Set when Studio itself was started by Claude Code, which refuses to nest.
             command.env_remove("CLAUDECODE");
+            #[cfg(unix)]
+            command.process_group(0);
         } else {
             configure_runtime(&mut command, &program, &options, network_principal);
         }
@@ -431,7 +464,8 @@ impl SessionManager {
             Some(agent) => {
                 let session =
                     AcpSession::new(agent.spec.name, agent.spec.sign_in, project_dir.clone());
-                (None, Some(AgentLink::new(agent.spec.name, session, stdin)))
+                let link = AgentLink::new(agent.spec.name, session, stdin, child.id());
+                (None, Some(link))
             }
         };
         let handle = SessionHandle {
@@ -659,7 +693,12 @@ impl SessionManager {
             drop(stdin);
         }
 
-        let deadline = Instant::now() + STOP_GRACE;
+        let grace = if handle.agent.is_some() {
+            AGENT_STOP_GRACE
+        } else {
+            STOP_GRACE
+        };
+        let deadline = Instant::now() + grace;
         loop {
             let exited = {
                 let mut child = handle.child.lock().await;
@@ -669,12 +708,19 @@ impl SessionManager {
                     .is_some()
             };
             if exited {
+                if let Some(agent) = &handle.agent {
+                    agent.end_processes().await;
+                }
                 return Ok(true);
             }
             if Instant::now() >= deadline {
                 break;
             }
             sleep(EXIT_POLL).await;
+        }
+
+        if let Some(agent) = &handle.agent {
+            agent.end_processes().await;
         }
 
         let mut child = handle.child.lock().await;
@@ -800,6 +846,8 @@ impl SessionManager {
                     .await;
                 return;
             };
+            // A surviving child would also hold the output open and keep the readers waiting.
+            agent.end_processes().await;
             // The agent's last message can explain the exit, so read all of it first.
             for reader in readers {
                 let _ = reader.await;
@@ -2735,6 +2783,46 @@ mod tests {
         }
     }
 
+    /// Gemini's command is a launcher: killing only it left the real agent running after Stop.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stopping_an_agent_ends_the_processes_it_started() {
+        use tokio::io::AsyncReadExt;
+        let mut child = Command::new("sh")
+            .args(["-c", "trap '' TERM; sleep 60 & echo $!; wait"])
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let mut started = [0_u8; 16];
+        assert!(stdout.read(&mut started).await.unwrap() > 0);
+        let session = AcpSession::new("Gemini", "Sign in.", std::env::temp_dir());
+        let stdin = child.stdin.take().unwrap();
+        let agent = AgentLink::new("Gemini", session, stdin, child.id());
+        let manager = SessionManager::default();
+        manager.sessions.lock().await.insert(
+            "launcher".to_owned(),
+            SessionHandle {
+                child: Arc::new(Mutex::new(child)),
+                stdin: Arc::new(Mutex::new(None)),
+                sink: attached_sink(None),
+                resume_identity: None,
+                detached_owner: false,
+                agent: Some(agent),
+            },
+        );
+        assert!(manager.stop("launcher").await.unwrap());
+        // The worker held stdout open, so the end of output proves it is gone.
+        let mut rest = Vec::new();
+        timeout(Duration::from_secs(5), stdout.read_to_end(&mut rest))
+            .await
+            .expect("the agent's own process survived")
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn external_agents_are_refused_over_the_network_and_with_amplifier_options() {
         let project = tempfile::tempdir().unwrap();
@@ -2789,7 +2877,7 @@ mod tests {
             .spawn()
             .unwrap();
         let session = AcpSession::new("Gemini", "gemini", PathBuf::from("/tmp"));
-        let link = AgentLink::new("Gemini", session, child.stdin.take().unwrap());
+        let link = AgentLink::new("Gemini", session, child.stdin.take().unwrap(), None);
         let sink = sync_sink(|_| true);
         link.exchange(&sink, "gui", AcpSession::start)
             .await

@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { createMemo, createResource, For, Show } from "solid-js";
+import { agentLabel } from "../externalAgents";
 import type { PipelineState, SessionViewState, TurnLoopPhase, TurnLoopState } from "../protocol";
 import { renderGraphvizSvg } from "../dotRenderer";
 import turnLoopSvgSource from "../assets/amplifier-turn-loop.svg?raw";
@@ -37,7 +38,7 @@ export function ExecutionMap(props: Props) {
 
   return (
     <div class="execution-map-panel">
-      <Show when={pipeline()} fallback={<TurnLoop loop={props.state.turnLoop} svg={loopSvg()} />}>
+      <Show when={pipeline()} fallback={<TurnLoop state={props.state} loop={props.state.turnLoop} svg={loopSvg()} />}>
         <div class="execution-map-heading">
           <div><span>ATTRACTOR PIPELINE</span><strong>{pipeline()?.graphName || "Pipeline"}</strong></div>
           <span class={`execution-map-state ${pipeline()?.status || "running"}`}>{pipeline()?.status || "running"}</span>
@@ -91,27 +92,27 @@ export function executionSummary(state: SessionViewState): { name: string; detai
   }
   const loop = state.turnLoop;
   const activeTools = Object.values(loop.activeTools).map((tool) => tool.name);
-  return { name: "Amplifier turn loop", detail: `${activeTools.length ? `Now: ${activeTools.join(", ")}` : loop.detail} · ${loop.modelPasses} model passes · ${loop.toolResults}/${loop.toolCalls} tools` };
+  return { name: `${agentLabel(state)} turn loop`, detail: `${activeTools.length ? `Now: ${activeTools.join(", ")}` : loop.detail}${state.agentId ? "" : ` · ${loop.modelPasses} model passes`} · ${loop.toolResults}/${loop.toolCalls} tools` };
 }
 
-function TurnLoop(props: { loop: TurnLoopState; svg?: string }) {
+function TurnLoop(props: { state: SessionViewState; loop: TurnLoopState; svg?: string }) {
   const transitions = () => props.loop.transitions.slice(-10);
   return (
     <>
       <div class="execution-map-heading">
-        <div><span>AMPLIFIER TURN LOOP</span><strong>{props.loop.detail}</strong></div>
+        <div><span>{agentLabel(props.state).toUpperCase()} TURN LOOP</span><strong>{props.loop.detail}</strong></div>
         <span class={`execution-map-state ${props.loop.phase}`}>{turnLoopPhaseLabel(props.loop.phase)}</span>
       </div>
-      <p class="execution-map-guidance">This stable overview is driven by recorded Amplifier events: its active path and repetitions change live. If Resolve or another Attractor supplies a DOT pipeline, Studio replaces this overview with that runtime-defined shape. Hover a stage for detail.</p>
+      <p class="execution-map-guidance">This stable overview is driven by recorded {agentLabel(props.state)} events: its active path and repetitions change live. <Show when={!props.state.agentId}>If Resolve or another Attractor supplies a DOT pipeline, Studio replaces this overview with that runtime-defined shape. </Show>Hover a stage for detail.</p>
       <div class="turn-loop-graph" aria-label="Amplifier model and tool execution loop">
         <Show when={props.svg} fallback={<p class="execution-map-error">The Amplifier loop could not be rendered.</p>}>
           <div class="turn-loop-svg" innerHTML={props.svg || ""} />
         </Show>
       </div>
       <div class="turn-loop-stats">
-        <span>{props.loop.modelPasses} model pass{props.loop.modelPasses === 1 ? "" : "es"}</span>
+        <Show when={!props.state.agentId}><span>{props.loop.modelPasses} model pass{props.loop.modelPasses === 1 ? "" : "es"}</span></Show>
         <span>{props.loop.toolResults}/{props.loop.toolCalls} tool results</span>
-        <span>{props.loop.completedDelegates}/{props.loop.delegates} delegates</span>
+        <Show when={!props.state.agentId}><span>{props.loop.completedDelegates}/{props.loop.delegates} delegates</span></Show>
         <Show when={props.loop.toolFailures}><span class="failed">{props.loop.toolFailures} recovered failure{props.loop.toolFailures === 1 ? "" : "s"}</span></Show>
       </div>
       <Show when={transitions().length} fallback={<p class="execution-map-guidance turn-loop-empty">No turn events recorded yet.</p>}>
