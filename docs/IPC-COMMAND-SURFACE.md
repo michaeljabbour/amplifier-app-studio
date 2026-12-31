@@ -11,7 +11,7 @@ today. But agent output *is* untrusted — a model reading a hostile repository 
 prompt-injected — so a sanitizer bypass would escalate directly to whatever these commands allow.
 That makes their blast radius worth bounding on its own.
 
-35 commands: 28 in `lib.rs`, 7 in `local_tmux.rs`.
+38 desktop commands: 31 in `lib.rs`, 7 in `local_tmux.rs`.
 
 ## Commands that reach the filesystem or credentials
 
@@ -27,13 +27,15 @@ That makes their blast radius worth bounding on its own.
 | `read_runtime_settings` / `apply_runtime_settings` | `project_dir` | `canonical_project_dir` | n/a |
 | `load_attachment_paths` | **any absolute path** | **none beyond existence** | count 8, 20 MB each, 64 MB docx inflation |
 | `write_diagnostics` | **any absolute path** | absolute + parent is a directory | 64 MB |
+| `write_visual_png` | **any absolute path** | PNG signature and path checks | 64 MB |
 | `resolve_runtime_host_token` | host `id` | registry lookup | returns a **plaintext bearer token** to JS |
 | `store_runtime_host_token` | host `id`, token | length 32–4096; macOS Security framework, Windows Credential Manager, Linux 0600 file under `$AMPLIFIER_HOME/credentials` | yes |
+| `install_agent` | agent `id` | id must match the fixed list in `agents.rs`; package and version are pinned there, install scripts are off, and files go only under `$AMPLIFIER_HOME/studio/agents` | yes |
 | `terminal_tmux_*` (7) | session name | validated argv bridge, charset-checked | yes |
 
 Everything else (`fetch_update`, `install_update`, `start_session`, `send_op`, `stop_session`,
 `runtime_status`, `install_runtime`, `configure_provider`, `transcription_status`,
-`transcribe_audio`, `list_runtime_hosts`, `save_runtime_host`, `remove_runtime_host`,
+`transcribe_audio`, `list_agents`, `list_runtime_hosts`, `save_runtime_host`, `remove_runtime_host`,
 `default_project_dir`) does not take a caller-supplied path.
 
 ## Known gaps

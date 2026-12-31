@@ -1,6 +1,6 @@
 [package]
 name = "amplifier-studio"
-version = "0.1.84"
+version = "0.1.85"
 edition = "2021"
 rust-version = "1.88"
 default-run = "amplifier-studio"
@@ -44,6 +44,9 @@ security-framework = "3"
 android-native-keyring-store = "1.0"
 keyring-core = "1.0"
 jni = "0.21"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }

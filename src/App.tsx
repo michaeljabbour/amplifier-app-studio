@@ -19,6 +19,7 @@ import { TerminalWorkSurface } from "./components/TerminalWorkSurface";
 import { Transcript } from "./components/Transcript";
 import { WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { STUDIO_CAPABILITIES, capabilitySessionInput, type StudioCapability } from "./capabilities";
+import { agentSessionInput, readyAgents, rememberAgentId, rememberedAgentId, type ExternalAgent } from "./externalAgents";
 import { activeSessionAutopilotOp, canEngageAutopilot } from "./autopilot";
 import {
   appendAttachmentFiles,
@@ -70,7 +71,9 @@ import {
   probeRuntimeHost,
   prepareSessionLaunch,
   runtimeHostConfig,
+  installAgent,
   installRuntime,
+  listAgents,
   importStoredSession,
   listenNativeAttachmentDrops,
   localRuntimeSettingsAvailable,
@@ -127,7 +130,7 @@ interface StopRuntimeRequest {
 }
 
 interface SettingsEntry {
-  section?: "appearance" | "connection";
+  section?: "agents" | "appearance" | "connection";
   reconnectHostId?: string;
 }
 
@@ -195,6 +198,23 @@ export default function App() {
     }))
     : undefined;
 
+  const [agents, setAgents] = createSignal<ExternalAgent[]>([]);
+  const [agentsLoading, setAgentsLoading] = createSignal(false);
+  const [chosenAgentId, setChosenAgentId] = createSignal(rememberedAgentId(localStorage));
+  const usableAgents = createMemo(() => readyAgents(agents()));
+  const refreshAgents = async () => {
+    setAgentsLoading(true);
+    try {
+      setAgents(await listAgents());
+    } finally {
+      setAgentsLoading(false);
+    }
+  };
+  const chooseAgent = (id: string) => {
+    setChosenAgentId(id);
+    rememberAgentId(localStorage, id);
+  };
+
   const active = createMemo(() => sessions().find((session) => session.guiId === activeId()));
   const detachedSessionList = createMemo(() => {
     detachedSessionsVersion();
@@ -209,6 +229,10 @@ export default function App() {
   const sessionHomeHost = createMemo(() => runtimeHosts().find((host) => host.id === sessionHomeHostId())
     || runtimeHosts().find((host) => host.id === "local")
     || runtimeHosts()[0]);
+  // Other agents run on this computer only, whichever host sessions normally start on.
+  const homeAgent = createMemo(() => sessionHomeHost()?.url
+    ? undefined
+    : usableAgents().find((agent) => agent.id === chosenAgentId()));
   const computeAccessRequired = createMemo(() => {
     const host = sessionHomeHost();
     return Boolean(isMobileRuntime() && host?.url && !configuredBridgeToken(host.url));
@@ -313,6 +337,7 @@ export default function App() {
       else void defaultProjectDir(undefined, "local").then(setDefaultDir).catch(() => undefined);
     }
     if (!isMobileRuntime()) void refreshRuntime();
+    void refreshAgents().catch((error) => setRuntimeError(cleanError(error)));
     void listRuntimeHosts().then((hosts) => {
       setRuntimeHosts(hosts);
       if (!hosts.some((host) => host.id === sessionHomeHostId())) {
@@ -547,7 +572,7 @@ export default function App() {
     const effectiveProvider = session.requestedProvider
       || catalog().providers.find((provider) => provider.model === session.model)?.name
       || "";
-    const contractFailure = toolContractFailure(session.model, effectiveProvider);
+    const contractFailure = session.agentId ? undefined : toolContractFailure(session.model, effectiveProvider);
     if (contractFailure) {
       update(session.guiId, (state) => addLocalNotice(state, contractFailure, "error"));
       return false;
@@ -740,7 +765,7 @@ export default function App() {
     // Show the editable draft immediately, including when the saved host is
     // offline. Launch still validates the host's current project boundary.
     const remembered = knownHostProjectRoot(host);
-    setDialog({ projectDir: remembered, ...sessionHostInput(host) });
+    setDialog({ projectDir: remembered, ...sessionHostInput(host), ...agentSessionInput(homeAgent()) });
     if (host?.url) {
       void refreshHostProjectRoot(host)
         .catch(() => remembered)
@@ -862,11 +887,21 @@ export default function App() {
     if (!session) return;
     if (!session.runtimeCapabilities?.operations["model.set"]) { openSibling(undefined, provider); return; }
     if (session.busy || session.modelPending) return;
+    await requestModel(session.guiId, { op: "model.set", provider: provider.name, model: provider.model });
+  };
+
+  const requestModel = async (guiId: string, op: Record<string, unknown>) => {
     const requestId = crypto.randomUUID();
-    update(session.guiId, (state) => ({ ...state, modelPending: requestId, modelError: undefined }));
-    window.setTimeout(() => update(session.guiId, (state) => state.modelPending === requestId ? { ...state, modelPending: undefined, modelError: "The runtime did not confirm the model change." } : state), 10000);
-    try { await sendOp(session.guiId, { op: "model.set", provider: provider.name, model: provider.model }); }
-    catch (error) { update(session.guiId, (state) => ({ ...state, modelPending: undefined, modelError: cleanError(error) })); }
+    update(guiId, (state) => ({ ...state, modelPending: requestId, modelError: undefined }));
+    window.setTimeout(() => update(guiId, (state) => state.modelPending === requestId ? { ...state, modelPending: undefined, modelError: "The runtime did not confirm the model change." } : state), 10000);
+    try { await sendOp(guiId, op); }
+    catch (error) { update(guiId, (state) => ({ ...state, modelPending: undefined, modelError: cleanError(error) })); }
+  };
+
+  const selectAgentModel = async (model: string) => {
+    const session = active();
+    if (!session || session.busy || session.modelPending || session.agentModels?.current === model) return;
+    await requestModel(session.guiId, { op: "model.set", model });
   };
 
   const setNativeModes = async (names: string[]) => {
@@ -929,7 +964,8 @@ export default function App() {
   };
 
   const relaunchFailedSession = async (session: SessionViewState, resumeLatest: boolean) => {
-    const resumeId = resumeLatest ? session.runtimeSessionId || session.resumeId : session.resumeId;
+    // An external agent's session cannot be reopened, so its retry starts a new one.
+    const resumeId = session.agentId ? undefined : resumeLatest ? session.runtimeSessionId || session.resumeId : session.resumeId;
     const projectDir = resumeId && !session.hostUrl
       ? await selectProjectFolder(session.projectDir)
       : session.projectDir;
@@ -949,6 +985,8 @@ export default function App() {
       hostId: session.hostId,
       hostName: session.hostName,
       hostUrl: session.hostUrl,
+      agentId: session.agentId,
+      agentName: session.agentName,
     };
     discardSessionView(session.guiId);
     try {
@@ -1052,6 +1090,11 @@ export default function App() {
             onConfigureProvider={() => setProviderSetupOpen(true)}
             providerSetupSupported={!sessionHomeHost()?.url && !usesWebBridge()}
             onCapabilities={() => setCapabilitiesOpen(true)}
+            agents={usableAgents()}
+            agentId={homeAgent()?.id}
+            agentsAvailable={isDesktopRuntime() && !sessionHomeHost()?.url}
+            onAgent={chooseAgent}
+            onManageAgents={() => setSettingsEntry({ section: "agents" })}
             onSettings={() => setSettingsOpen(true)}
             computeHost={sessionHomeHost()}
             computeAccessRequired={computeAccessRequired()}
@@ -1127,7 +1170,7 @@ export default function App() {
                 onThinkingExpanded={(blockId, expanded) => update(session().guiId, (state) => setThinkingExpanded(state, blockId, expanded))}
                 onVisualArtifact={(artifact) => update(session().guiId, (state) => registerInlineVisual(state, artifact))}
                 onRetry={session().projectDir ? () => void relaunchFailedSession(session(), true) : undefined}
-                retryLabel={session().runtimeSessionId || session().resumeId ? "Retry resume" : "Retry"}
+                retryLabel={session().agentId ? "Start again" : session().runtimeSessionId || session().resumeId ? "Retry resume" : "Retry"}
                 onRecoverResponse={() => {
                   const followUp = "Please provide a concise final answer based on the work already completed in this session. If anything remains incomplete, explain what remains. Do not repeat completed tool actions.";
                   update(session().guiId, (state) => setComposerDraft(state,
@@ -1162,6 +1205,7 @@ export default function App() {
                 onRequestModes={() => { void sendOp(session().guiId, { op: "modes.get" }).catch((error) => reportSendError(session().guiId, error)); }}
                 onSetModes={(names) => void setNativeModes(names)}
                 onSelectModel={(provider) => void selectModel(provider)}
+                onSelectAgentModel={(id) => void selectAgentModel(id)}
                 onCycleEffort={() => void cycleEffort()}
                 onSetEffort={(effort) => void setEffort(effort)}
                 onContext={() => { openInspector("context"); void requestContextForActive(); }}
@@ -1227,6 +1271,7 @@ export default function App() {
           catalog={catalog()}
           catalogError={catalogError()}
           hosts={runtimeHosts()}
+          agents={usableAgents()}
           nativeProjectPicker={nativeProjectPickerAvailable()}
           onCancel={() => {
             if (!dialogBusy()) setDialog(undefined);
@@ -1311,6 +1356,11 @@ export default function App() {
           runtimeSettingsAvailable={localRuntimeSettingsAvailable()}
           nativeProjectPicker={nativeProjectPickerAvailable()}
           onPickProjectDir={pickProjectDirectory}
+          agents={agents()}
+          agentsAvailable={isDesktopRuntime()}
+          agentsLoading={agentsLoading()}
+          onInstallAgent={async (id) => { setAgents(await installAgent(id)); }}
+          onRefreshAgents={refreshAgents}
           onThemePreview={(theme) => {
             setStudioTheme(theme);
             applyStudioTheme(theme);
@@ -1497,7 +1547,7 @@ export default function App() {
     // the operating system's native directory picker.
     const projectDir = host?.url ? remembered : await selectProjectFolder(remembered);
     if (!projectDir) throw new Error("Choose a project folder before starting the coordinator");
-    await start({ projectDir, ...sessionHostInput(host) }, text, attachments);
+    await start({ projectDir, ...sessionHostInput(host), ...agentSessionInput(homeAgent()) }, text, attachments);
   }
 
   async function chooseHomeProject() {

@@ -42,6 +42,12 @@ describe("safe session lifecycle", () => {
     });
   });
 
+  it("does not promise saved history for an external agent", () => {
+    const session = createSessionState("gemini", { projectDir: "/project", agentId: "gemini", agentName: "Gemini" });
+    expect(stopRuntimeActivity({ ...session, phase: "ready" }).detail).toContain("does not save this conversation");
+    expect(stopRuntimeActivity({ ...session, busy: true }).detail).toBe("Stopping now ends Gemini and anything it is running.");
+  });
+
   it("supports wrapping arrow, Home, and End keyboard navigation", () => {
     expect(adjacentTabIndex("ArrowRight", 2, 3)).toBe(0);
     expect(adjacentTabIndex("ArrowLeft", 0, 3)).toBe(2);

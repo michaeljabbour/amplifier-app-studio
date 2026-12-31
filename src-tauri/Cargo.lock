@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "amplifier-studio"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "android-native-keyring-store",
  "axum",
@@ -63,6 +63,7 @@ dependencies = [
  "futures-util",
  "jni 0.21.1",
  "keyring-core",
+ "libc",
  "pdf-extract",
  "quick-xml",
  "rayon",

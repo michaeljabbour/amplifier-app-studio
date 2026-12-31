@@ -1,3 +1,4 @@
+import type { AgentModel } from "./externalAgents";
 export const JSONL_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
 
@@ -23,6 +24,8 @@ export interface ApprovalState {
   ticketId: string;
   prompt: string;
   options: string[];
+  /** One of the options already refuses, so Studio need not add its own Deny. */
+  canRefuse?: boolean;
   sessionId?: string;
   parentId?: string;
   toolCallId?: string;
@@ -406,6 +409,10 @@ export interface SessionViewState {
   hostUrl?: string;
   capabilityId?: string;
   capabilityName?: string;
+  /** Set when an external agent, not Amplifier, handles this session. */
+  agentId?: string;
+  agentName?: string;
+  agentModels?: { current: string; models: AgentModel[] };
   runtimeSessionId?: string;
   runtimeCapabilities?: {
     protocolVersion: number;
@@ -546,6 +553,8 @@ export interface NewSessionInput {
   expectedHistoryEvents?: number;
   capabilityId?: string;
   capabilityName?: string;
+  agentId?: string;
+  agentName?: string;
 }
 
 export interface StoredSession {

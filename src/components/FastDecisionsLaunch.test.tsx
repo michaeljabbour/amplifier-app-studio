@@ -12,7 +12,7 @@ it("launches Fast Decisions on the selected compute host with its main model int
   const initial = { ...capabilitySessionInput(capability, "/work/project", { model: "qwen-main", provider: "vllm-local" }), hostId: "spark" };
   const dispose = render(() => <NewSessionDialog
     initial={initial} catalog={{ bundles: [], providers: [] }}
-    hosts={[{ id: "spark", name: "Spark", url: "https://spark.example", tokenRef: "test" }]}
+    agents={[]} hosts={[{ id: "spark", name: "Spark", url: "https://spark.example", tokenRef: "test" }]}
     nativeProjectPicker={false} onCancel={() => {}} onPickProjectDir={async () => undefined}
     canCloneRepository={() => false} onCloneRepository={vi.fn()}
     onHostChange={async () => undefined} onStart={start}

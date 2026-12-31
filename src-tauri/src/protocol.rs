@@ -18,6 +18,9 @@ pub struct StartSessionOptions {
     pub mode: Option<String>,
     #[serde(default)]
     pub resume_id: Option<String>,
+    /// Id of an external agent to run instead of the Amplifier runtime. Desktop only.
+    #[serde(default)]
+    pub agent: Option<String>,
 }
 
 impl StartSessionOptions {
@@ -29,6 +32,7 @@ impl StartSessionOptions {
         self.provider = trim_option(self.provider);
         self.mode = trim_option(self.mode);
         self.resume_id = trim_option(self.resume_id);
+        self.agent = trim_option(self.agent);
         self
     }
 }

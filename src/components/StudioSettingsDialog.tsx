@@ -6,6 +6,8 @@ import {
   type RuntimeSettingDefinition,
   type RuntimeSettingScope,
 } from "../settingsSchema";
+import type { ExternalAgent } from "../externalAgents";
+import { AgentsSection } from "./AgentsSection";
 import { keepModalFocus } from "../focusTrap";
 import type { StudioTheme } from "../theme";
 import { isPathInsideRoot } from "../projectFolders";
@@ -20,7 +22,7 @@ import {
   type RuntimeHost,
 } from "../transport";
 
-export type SettingsSectionId = "appearance" | "connection" | "maintenance" | string;
+export type SettingsSectionId = "agents" | "appearance" | "connection" | "maintenance" | string;
 
 interface Props {
   initialProjectDir: string;
@@ -37,6 +39,11 @@ interface Props {
   onAddRuntimeHost: (url: string, token: string) => Promise<RuntimeHost>;
   onHostConnected?: (host: RuntimeHost) => void | Promise<void>;
   onRemoveRuntimeHost: (id: string) => Promise<void>;
+  agents: ExternalAgent[];
+  agentsAvailable: boolean;
+  agentsLoading: boolean;
+  onInstallAgent: (id: string) => Promise<void>;
+  onRefreshAgents: () => Promise<void>;
   onSaveStudio: (theme: StudioTheme, sessionHomeHostId: string) => Promise<void>;
 }
 
@@ -50,6 +57,7 @@ export const SETTINGS_GROUPS: { label: string; items: SettingsNavItem[] }[] = [
   { label: "Everyday", items: [
     runtimeItem("providers"),
     runtimeItem("models-routing"),
+    { id: "agents", title: "Agents", summary: "Claude, Codex, Gemini, Copilot, OpenCode", runtime: false },
     { id: "connection", title: "Computers", summary: "Where sessions run", runtime: false },
     runtimeItem("notifications"),
     { id: "appearance", title: "Appearance", summary: "How Studio looks", runtime: false },
@@ -103,6 +111,7 @@ export function StudioSettingsDialog(props: Props) {
   const [remoteDirectories, setRemoteDirectories] = createSignal<HostDirectoryListing>();
   const [error, setError] = createSignal("");
   const [query, setQuery] = createSignal("");
+  const [installingAgent, setInstallingAgent] = createSignal("");
 
   const staged = createMemo(() => Object.values(changes()));
   const studioChanged = createMemo(() => theme() !== props.initialTheme
@@ -285,6 +294,19 @@ export function StudioSettingsDialog(props: Props) {
     }
   };
 
+  const runAgentTask = async (task: () => Promise<void>, id = "") => {
+    if (installingAgent()) return;
+    setInstallingAgent(id);
+    setError("");
+    try {
+      await task();
+    } catch (caught) {
+      setError(cleanError(caught));
+    } finally {
+      setInstallingAgent("");
+    }
+  };
+
   const removeHost = async (id: string) => {
     if (removingHost()) return;
     if (settingsHostId() === id && staged().length) {
@@ -367,6 +389,16 @@ export function StudioSettingsDialog(props: Props) {
                 onAddHost={() => void addHost()}
                 onSessionHomeHost={setSessionHomeHostId}
                 onRemoveHost={(id) => void removeHost(id)}
+              />
+            </Show>
+            <Show when={section() === "agents"}>
+              <AgentsSection
+                agents={props.agents}
+                available={props.agentsAvailable}
+                loading={props.agentsLoading}
+                installingId={installingAgent()}
+                onInstall={(id) => void runAgentTask(() => props.onInstallAgent(id), id)}
+                onRefresh={() => void runAgentTask(props.onRefreshAgents)}
               />
             </Show>
             <Show when={currentRuntimeSection()} keyed>{(activeSection) => (

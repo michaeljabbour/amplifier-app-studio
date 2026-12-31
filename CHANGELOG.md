@@ -4,6 +4,17 @@ All notable Amplifier Studio changes are recorded here. Releases use tags of
 the form `studio-vX.Y.Z`; the GitHub release workflow is the sole supported
 path for signed public artifacts.
 
+## 0.1.85 — unreleased
+
+- Run Claude, Codex, Gemini, Copilot or OpenCode in a Studio session on this
+  computer. Choose one from the home screen or the new-session form.
+- Show each agent's streaming answers, tools, plans and approval requests in the
+  same transcript, with its own models, modes and effort levels where it offers them.
+- Add Settings → Agents, which shows what is installed and adds the small
+  connector that Claude and Codex need.
+- Agents use their own accounts and permission rules. Studio does not save or
+  reopen their conversations yet, and does not run them on remote hosts.
+
 ## 0.1.84 — unreleased
 
 - Use Amplifier Reach for browser and computer work. It replaces the separate
